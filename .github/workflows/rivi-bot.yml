@@ -3,8 +3,8 @@ name: rivi-bot
 # rivi-bot runs AI on a repository's pull requests and issues, through the rivi-bot actions
 # (rivi-bot/): the review on Workers AI, with the caller's Cloudflare account, and everything else
 # on Claude, with the caller's Anthropic key. This is a reusable workflow: a repository calls it
-# from a workflow of its own (rivi-bot/README.md#setup), as this one does from review.yml. The
-# event, github.token and the repository are the caller's.
+# from a workflow of its own (rivi-bot/README.md#setup). The event, github.token and the
+# repository are the caller's.
 #
 # What runs is the caller's to choose, in .github/rivi-bot.yml on its default branch
 # (rivi-bot/README.md#configuration): never the pull request's copy, which anyone could edit.

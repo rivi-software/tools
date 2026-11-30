@@ -73,7 +73,7 @@ Work on a branch in your fork. One pull request makes one change, to one package
 ### What happens next
 
 1. **CI** runs `verify` on Node 22, 24 and 26, on [Depot CI](https://depot.dev/docs/ci/overview), and its `CI / verify` check must pass before the pull request can merge. Depot CI does not run pull requests from forks yet. Once a maintainer has read yours, they copy your commits, unchanged, to a branch here and open a pull request from it, where CI runs. Keep pushing to your own pull request, where the conversation stays: the maintainer copies each push over.
-2. **Review.** A maintainer reviews the pull request. They may also ask [rivi-bot](rivi-bot), an automated reviewer that runs on Workers AI, to review it, and it then reviews each later push as well; it only reads the change and comments. Its comments are advice: fix what is right, and reply where it is wrong.
+2. **Review.** A maintainer reviews the pull request. They may also ask [cubic](https://www.cubic.dev), an automated reviewer, to review it, and it then reviews each later push as well; it only reads the change and comments. Its comments are advice: fix what is right, and reply where it is wrong.
 3. **Merge.** A maintainer squash-merges the pull request, or its copy, once the code owner ([`.github/CODEOWNERS`](.github/CODEOWNERS)) approves it and `CI / verify` passes. A copy's commit on `main` names you as a co-author, and your pull request closes with a link to it.
 4. **Release.** The next release of the package publishes your changeset to npm (see [Changes and releases](#changes-and-releases)).
 
@@ -164,7 +164,7 @@ CI ([`.depot/workflows/ci.yml`](.depot/workflows/ci.yml)) runs on [Depot CI](htt
 The other workflows run on GitHub Actions, from `.github/workflows/`, because Depot CI cannot run them ([its limitations](https://depot.dev/docs/ci/compatibility)):
 
 - [`release.yml`](.github/workflows/release.yml) publishes to npm through trusted publishing, which needs a GitHub-hosted runner's OIDC token: Depot CI's come from Depot. It copies to GitHub Packages with the job's `GITHUB_TOKEN`, and GitHub Packages takes no GitHub App token, which is what Depot CI's `GITHUB_TOKEN` is.
-- [`review.yml`](.github/workflows/review.yml) (with [`rivi-bot.yml`](.github/workflows/rivi-bot.yml)) and [`pr-labels.yml`](.github/workflows/pr-labels.yml) run on pull requests from forks too, which Depot CI does not run yet.
+- [`pr-labels.yml`](.github/workflows/pr-labels.yml) runs on pull requests from forks too, which Depot CI does not run yet.
 - [`changeset.yml`](.github/workflows/changeset.yml) runs [`scripts/check-changeset.ts`](scripts/check-changeset.ts) on every pull request, from forks too, and again when a label is added or removed, since `no-changeset` waives it. Its `Changeset` check is advisory: the ruleset requires only `CI / verify`, so a maintainer can push a missing changeset before merging.
 - [`issue-labels.yml`](.github/workflows/issue-labels.yml) and [`oss-project.yml`](.github/workflows/oss-project.yml) run when an issue opens, an event Depot CI does not take.
 - [`rivi-bot-actions.yml`](.github/workflows/rivi-bot-actions.yml) checks rivi-bot's actions on GitHub's runners, where they run in every repository that calls them, since nothing here runs them before they merge. `rivi-bot's Bun on <runner>` checks the Bun they install. `rivi-bot's action inputs` checks that each action they pin still declares every input they set: GitHub only warns on one it does not. It runs only when a pull request or a push changes `rivi-bot/`, so the ruleset does not require its checks: a required check that never runs would hold up every pull request that leaves `rivi-bot/` alone. The maintainer who merges a pull request that changes `rivi-bot/` waits for all three checks to pass instead.
@@ -192,7 +192,7 @@ A pull request from a branch here that shows no `CI /` checks at all, `CI / veri
 
 ### Pull requests from forks
 
-- **Secrets.** No workflow runs a fork's code with secrets. A workflow on `pull_request_target` has them, so it must not check out the pull request and run it; [rivi-bot's](.github/workflows/rivi-bot.yml) never runs the code it checks out, and [the labeler](.github/workflows/pr-labels.yml) checks out nothing.
+- **Secrets.** No workflow runs a fork's code with secrets. A workflow on `pull_request_target` has them, so it must not check out the pull request and run it; [the labeler](.github/workflows/pr-labels.yml) checks out nothing.
 - **GitHub Actions runs.** A fork's pull request that changes `rivi-bot/` runs `rivi-bot-actions.yml`, its own version of it. Read the diff before you approve the run for a first-time contributor.
 - **Small fixes.** When a pull request lacks only a changeset or a Conventional Commits title, push the changeset to the branch or edit the title yourself. Don't send the contributor round again.
 
@@ -225,28 +225,30 @@ Depot CI does not run pull requests from forks yet, so a fork's pull request get
 
 5. **Merge the copy.** Squash-merge it once `CI / verify` passes and the code owner approves. The commit message ends with a `Co-authored-by:` line for each author of the contributor's commits: `git log --format='Co-authored-by: %an <%ae>' origin/main..origin/fork/<number> | sort -u` lists them, and you add one that is missing. Then close the original with a link to the commit on `main`, and delete `fork/<number>`.
 
-rivi-bot counts the copy as a maintainer's pull request: it reviews each push on its own, and can approve the copy, where on the original it would only comment. Its approval counts for nothing in the ruleset, and it read text from outside the team: give it the weight of a comment.
+cubic counts the copy as a maintainer's pull request and reviews each push on its own, where on the original it waits to be asked. It read text from outside the team: give its comments that weight.
 
-### Reviews by rivi-bot
+### Reviews by cubic
 
-[rivi-bot](rivi-bot) reviews a pull request by someone with write access to the repository on its own: when it opens or leaves draft, and after every push. It posts one review with inline comments per commit, and approves when nothing has to change. An approval stands for the commit it read: the next review dismisses it first.
+[cubic](https://www.cubic.dev) reviews a pull request by a member of the team on its own: when it opens or leaves draft, and after every push. It posts inline comments, resolves a thread once its finding is fixed, and never approves: the code owner does.
 
-Any other pull request waits for a maintainer, who asks for reviews by adding the `rivi-bot:review` label. Read the pull request first: the reviews spend Workers AI tokens, and the model reads everything in the pull request. It reviews the commit that was labeled. The label stays on, so each later push is reviewed too, up to a follow-up's budget each, until a maintainer takes the label off. These reviews comment and never approve, because an outside pull request could carry text written to steer a review into approving. To retry a review that failed, re-run its workflow run.
+A pull request from outside the team waits for a maintainer. Read it first, since the model reads everything in the pull request, then comment `@cubic-dev-ai review` to ask for one. A draft is not reviewed until it leaves draft, but the same comment asks for a review of one. Either way the review is advice: a maintainer still approves and merges.
 
-A review after the first reads only what changed since the last one. A push to a draft is not reviewed, but the label still asks for a review of a draft. Either way the review is advice: a maintainer still approves and merges.
+[`cubic.yaml`](cubic.yaml) sets all of this, with the instructions the review follows and a rule that checks prose against the [house style](.claude/skills/house-style/SKILL.md). cubic reads it from `main` only, so a pull request that changes it is reviewed under the old one. The cubic GitHub App must be installed on the repository.
 
-The workflow ([`.github/workflows/review.yml`](.github/workflows/review.yml)) calls the reusable one in [`.github/workflows/rivi-bot.yml`](.github/workflows/rivi-bot.yml), and needs the `CLOUDFLARE_ACCOUNT_ID` variable and the `CLOUDFLARE_AI_API_TOKEN` secret: the review runs on Workers AI (`@cf/deepseek-ai/deepseek-v4.1-flash-1017`) through the authenticated AI Gateway `github-rivi-tools`, as [Clef's labels](#labels-from-clef) do, with a spend limit of $25 a month and 300 calls an hour that the two share, so the token needs **Workers AI Read** and **AI Gateway Run**, unless `CLOUDFLARE_AI_GATEWAY_TOKEN` holds the gateway's own token. The `ANTHROPIC_REVIEW_API_KEY` secret is for reading requests to rivi-bot in plain words, which run on Claude. With the `AUTOMATION_APP_CLIENT_ID` variable and the `AUTOMATION_APP_PRIVATE_KEY` secret of an App installed here, the reviews come from that App rather than `github-actions`. Other repositories call `rivi-bot.yml` at `main`, so a change to it or to an action in `rivi-bot/` reaches them as soon as it merges.
+### RIVI Bot
+
+RIVI Bot is a GitHub App installed here. The workflows that label issues and pull requests, keep the project board and release packages act as the App, with a token they mint from the `AUTOMATION_APP_CLIENT_ID` variable and the `AUTOMATION_APP_PRIVATE_KEY` secret.
 
 ### Labels from Clef
 
-Two workflows add [the labels](#labels), as the App above, and neither takes a label off:
+Two workflows add [the labels](#labels), as [RIVI Bot](#rivi-bot), and neither takes a label off:
 
 - **Pull requests.** [`pr-labels.yml`](.github/workflows/pr-labels.yml) adds the `scope:*` label of each path a pull request changes, as [`.github/labeler.yml`](.github/labeler.yml) maps them, when it opens and after each push.
 - **Issues.** [`issue-labels.yml`](.github/workflows/issue-labels.yml) runs [`scripts/label-issue.ts`](scripts/label-issue.ts) when an issue opens. It asks [Clef](https://developers.cloudflare.com/workers-ai/models/clef/), Cloudflare's decision model on Workers AI, about what the issue lacks: its type and its scope, each as a choice between the options; each topic label but `breaking-change`, as a yes or no; and the organization's Priority and Effort fields, as a level on a rubric. Clef returns a probability for every option. A type under 60% or a scope under 50% is left for a maintainer, and a topic is added only at 80% or more; the job summary lists each answer with its probability. An issue from outside the team also gets `needs-triage` when it opens. A label, type or field value someone set stays, including one set while Clef answered, and a label someone took off is never added again.
 
 The options for the scope and the topics are the repository's labels, and Clef decides between them by their descriptions: keep a label's description to what its package does, and a new package needs only its label (and its line in `labeler.yml`). The thresholds, rubrics and types are in [`scripts/issue-labels.ts`](scripts/issue-labels.ts).
 
-The issue labeler is off until the `RIVI_BOT_AI_ENABLED` variable is `true`. It needs the `CLOUDFLARE_ACCOUNT_ID` variable and the `CLOUDFLARE_AI_API_TOKEN` secret, a Cloudflare API token with Workers AI Read; and the `CLOUDFLARE_AI_GATEWAY_TOKEN` secret, with AI Gateway Run, unless the first token has that too. Clef's calls go through the authenticated AI Gateway `github-rivi-tools`, which logs them (an issue is public anyway), with a spend limit of $25 a month and 300 calls an hour, shared with rivi-bot's reviews; a call costs well under a cent. To label an issue that opened before, or again, run the workflow by hand with its number; a run by hand adds no `needs-triage`.
+The issue labeler is off until the `RIVI_BOT_AI_ENABLED` variable is `true`. It needs the `CLOUDFLARE_ACCOUNT_ID` variable and the `CLOUDFLARE_AI_API_TOKEN` secret, a Cloudflare API token with Workers AI Read; and the `CLOUDFLARE_AI_GATEWAY_TOKEN` secret, with AI Gateway Run, unless the first token has that too. Clef's calls go through the authenticated AI Gateway `github-rivi-tools`, which logs them (an issue is public anyway), with a spend limit of $25 a month and 300 calls an hour; a call costs well under a cent. To label an issue that opened before, or again, run the workflow by hand with its number; a run by hand adds no `needs-triage`.
 
 ### The open-source project
 
@@ -260,7 +262,7 @@ A change to a published package comes with a changeset ([Making the change](#mak
 
 On `main`, the release workflow ([`.github/workflows/release.yml`](.github/workflows/release.yml)) keeps a "Version packages" pull request open while changesets wait. Merging it publishes every version npm does not have yet, through [trusted publishing](https://docs.npmjs.com/trusted-publishers) with provenance, and tags each release.
 
-RIVI Bot, [the App above](#reviews-by-rivi-bot), opens and updates that pull request, and writes the tags and GitHub releases, with a token the workflow mints from the `AUTOMATION_APP_CLIENT_ID` variable and the `AUTOMATION_APP_PRIVATE_KEY` secret. The App needs **Contents: write** and **Pull requests: write**. Its commits are signed and authored by the App.
+RIVI Bot, [the App above](#rivi-bot), opens and updates that pull request, and writes the tags and GitHub releases, with a token the workflow mints from the `AUTOMATION_APP_CLIENT_ID` variable and the `AUTOMATION_APP_PRIVATE_KEY` secret. The App needs **Contents: write** and **Pull requests: write**. Its commits are signed and authored by the App.
 
 The workflow's next job copies to GitHub Packages every release that npm has and GitHub Packages lacks, with [`scripts/mirror-github-packages.ts`](scripts/mirror-github-packages.ts) and the job's `GITHUB_TOKEN`. It publishes npm's own tarball once it matches the integrity npm lists, so both registries serve the same bytes. It copies releases oldest first, and a run catches up on whatever an earlier one missed, so it needs no backfill by hand: re-run the job to retry. A request to either registry has 30 seconds to answer in full, and one that times out, cannot reach the registry, or gets a 429 or a 5xx is tried twice more, after the wait its `Retry-After` asks for, up to 30 seconds ([`scripts/registry-request.ts`](scripts/registry-request.ts)). GitHub Packages has no `npm dist-tag`, so each copy is published with a tag that ends up where npm's points; `node scripts/mirror-github-packages.ts --dry-run` lists the copies and their tags. GitHub Packages links each package to this repository through the `repository` field, and takes its access from the repository.
 
@@ -301,7 +303,7 @@ A maintainer cuts a release once a change to `rivi-bot/` or the reusable workflo
 GitHub enforces the repository's rulesets; [`.github/rulesets/`](.github/rulesets) holds them and is their source of truth.
 
 - **`main.json`.** `main` changes only through pull requests, squashed, once the `CI / verify` check from the Depot Code Access app passes and the code owner approves. `CI / verify` is the job in [`.depot/workflows/ci.yml`](.depot/workflows/ci.yml) that passes when the checks and every Node version passed. Nobody pushes to `main` directly, force-pushes or deletes it.
-  - [`.github/CODEOWNERS`](.github/CODEOWNERS) makes `rikvisser-dev` the owner of every file, so every pull request needs their approval. A review by anyone else, rivi-bot's included, is advice.
+  - [`.github/CODEOWNERS`](.github/CODEOWNERS) makes `rikvisser-dev` the owner of every file, so every pull request needs their approval. A review by anyone else, cubic's included, is advice.
   - `rikvisser-dev` can bypass the rules in a pull request only. GitHub does not let an author approve their own pull request, so they bypass the approval to merge their own. A bypass merges without waiting for any rule, `CI / verify` included, so wait for `CI / verify` first, and for the checks of rivi-bot's actions on a pull request that changes `rivi-bot/` ([CI](#ci)).
   - A branch need not be up to date with `main` before it merges. Without a merge queue, that would rerun CI on every open pull request after each merge.
 - **`release-tags.json`.** A release tag (`@rivi-software/<name>@<version>`, `rivi-bot-v*`) is created once and is never moved or deleted, because users pin to it.

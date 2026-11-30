@@ -56,8 +56,8 @@ gh pr create --base main --title "<title>" --body-file - <<'EOF'
 EOF
 ```
 
-- Add `--draft` when `verify` fails locally, or when the user wants feedback first. rivi-bot reviews a maintainer's pull request as soon as it is ready for review, and each review spends its budget.
-- The labeler adds the `scope:*` labels. `rivi-bot:review` is a maintainer's call.
+- Add `--draft` when `verify` fails locally, or when the user wants feedback first. cubic reviews a pull request as soon as it is ready for review.
+- The labeler adds the `scope:*` labels.
 - The code owner approves and merges. Approving or merging is theirs alone.
 
 Give the user the link.
