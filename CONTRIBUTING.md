@@ -73,7 +73,7 @@ Work on a branch in your fork. One pull request makes one change, to one package
 ### What happens next
 
 1. **CI** runs `verify` on Node 22, 24 and 26, on [Depot CI](https://depot.dev/docs/ci/overview), and its `CI / verify` check must pass before the pull request can merge. Depot CI does not run pull requests from forks yet. Once a maintainer has read yours, they copy your commits, unchanged, to a branch here and open a pull request from it, where CI runs. Keep pushing to your own pull request, where the conversation stays: the maintainer copies each push over.
-2. **Review.** A maintainer reviews the pull request. They may also ask [cubic](https://www.cubic.dev), an automated reviewer, to review it, and it then reviews each later push as well; it only reads the change and comments. Its comments are advice: fix what is right, and reply where it is wrong.
+2. **Review.** A maintainer reviews the pull request. They may also ask [cubic](https://www.cubic.dev), an automated reviewer, to review it; it only reads the change and comments. Its comments are advice: fix what is right, and reply where it is wrong.
 3. **Merge.** A maintainer squash-merges the pull request, or its copy, once the code owner ([`.github/CODEOWNERS`](.github/CODEOWNERS)) approves it and `CI / verify` passes. A copy's commit on `main` names you as a co-author, and your pull request closes with a link to it.
 4. **Release.** The next release of the package publishes your changeset to npm (see [Changes and releases](#changes-and-releases)).
 

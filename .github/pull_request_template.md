@@ -93,7 +93,7 @@ Rules for agents that write this description:
 - Body: pass it straight to `gh pr create --body-file -` on stdin, so the markdown and line breaks survive. Don't write it to a temporary file first.
 - Shape: lead Problem with who is affected, taken from a source and true under any fix. Lead Changes with what a person notices, not the code path. Link evidence instead of repeating what CI reports. One fact per bullet, under 25 words. A body that grew into more bullets was not cut.
 - One change per pull request, to one package where it can. When the diff holds steps that stand apart (a rename, then a rewrite), or the body needs more than 200 words, suggest splitting it to the person who directed the work.
-- Draft: open as a draft until `pnpm run verify` passes locally. cubic skips drafts and reviews a pull request once it leaves draft.
+- Draft: open as a draft until `pnpm run verify` passes locally. cubic skips drafts and reviews a team member's pull request once it leaves draft. A pull request from outside the team waits for a maintainer's `@cubic-dev-ai review`.
 - Public repository: no secrets, tokens, private repositories, customer data or internal incidents, in code, fixtures, commit messages or this description.
 - Never write an @mention you have not checked this session (`gh api user`, `gh pr view --json author,assignees`). Never infer a handle from a display name.
 - Do NOT claim manual testing you have not done. Don't add a person's Co-authored-by only for attribution.
