@@ -56,7 +56,7 @@ gh pr create --base main --title "<title>" --body-file - <<'EOF'
 EOF
 ```
 
-- Add `--draft` when `verify` fails locally, or when the user wants feedback first. cubic reviews a pull request as soon as it is ready for review.
+- Add `--draft` when `verify` fails locally, or when the user wants feedback first. cubic reviews a team member's pull request as soon as it is ready for review. A pull request from outside the team waits for a maintainer to comment `@cubic-dev-ai review`.
 - The labeler adds the `scope:*` labels.
 - The code owner approves and merges. Approving or merging is theirs alone.
 
@@ -64,4 +64,4 @@ Give the user the link.
 
 ## Updating a pull request
 
-After each later push, read the body (`gh pr view <n> --json body --jq .body`) and rewrite what the push changed: Changes, "How did you test this code?", Release, Merge Danger, and the "More context for AI agents" block, which describes the pull request at the new commit (replace its bullets, never append). Keep the `rivi-bot:summary` markers and what sits between them as they are. Send it back with `gh pr edit <n> --body-file -`.
+After each later push, read the body (`gh pr view <n> --json body --jq .body`) and rewrite what the push changed: Changes, "How did you test this code?", Release, Merge Danger, and the "More context for AI agents" block, which describes the pull request at the new commit (replace its bullets, never append). Send it back with `gh pr edit <n> --body-file -`.

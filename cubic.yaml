@@ -28,20 +28,20 @@ reviews:
       Cloudflare Workers, the browser). Flag Node-only APIs in code that runs on Workers.
     - A workflow on pull_request_target must never check out and run a pull request's code.
     - Pin third-party GitHub Actions to a full commit SHA.
+  # pnpm-lock.yaml stays reviewed: a new package there is a supply-chain change
+  # (CONTRIBUTING.md#recreating-a-pull-request-from-a-fork).
   ignore:
     files:
-      - pnpm-lock.yaml
       - "**/CHANGELOG.md"
   custom_rules:
     - name: House style
+      # No path filter, so the rule also reads doc comments in code.
       description: >-
         Prose that people read follows the house style below: READMEs, CONTRIBUTING.md, changesets,
-        doc comments and pull request descriptions. Flag em dashes and sentences that drift from it.
+        skills and doc comments in code. Flag em dashes and sentences that drift from it. Leave
+        code itself alone.
       file_paths:
         - .claude/skills/house-style/SKILL.md
-      include:
-        - "**/*.md"
-        - .changeset/*.md
 
 pr_descriptions:
   # The pull request template (.github/pull_request_template.md) is the description.
