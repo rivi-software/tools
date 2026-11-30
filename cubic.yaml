@@ -1,0 +1,48 @@
+# yaml-language-server: $schema=https://cubic.dev/schema/cubic-repository-config.schema.json
+# cubic reviews this repository's pull requests (CONTRIBUTING.md#reviews-by-cubic). It reads this
+# file from main only: a pull request's copy does not change how that pull request is reviewed.
+# Reference: https://docs.cubic.dev/configure/cubic-yaml
+version: 1
+
+reviews:
+  enabled: true
+  sensitivity: medium
+  incremental_commits: true
+  check_drafts: false
+  architecture_diagrams: false
+  # A pull request from outside the team waits until a maintainer has read it and asks for a
+  # review with `@cubic-dev-ai review`: the model reads everything in the pull request.
+  external_contributors_require_manual_review: true
+  resolve_threads_when_addressed: true
+  # The code owner approves every pull request (.github/CODEOWNERS); cubic only comments.
+  auto_approve_behavior: disabled
+  auto_approve: disabled
+  custom_instructions: |
+    This is a monorepo of small, published @rivi-software npm packages (packages/*), the rivi-bot
+    GitHub Actions and reusable workflow (rivi-bot/, .github/workflows/rivi-bot.yml), and the
+    scripts that test and release them (scripts/). CONTRIBUTING.md is the source of truth for how
+    a change is made.
+    - A change to a published package that a user can notice needs a changeset in .changeset/.
+      Tests only, CI, scripts/, repository docs and rivi-bot need none.
+    - Each package keeps a small public API and works on the runtimes its README names (Node,
+      Cloudflare Workers, the browser). Flag Node-only APIs in code that runs on Workers.
+    - A workflow on pull_request_target must never check out and run a pull request's code.
+    - Pin third-party GitHub Actions to a full commit SHA.
+  ignore:
+    files:
+      - pnpm-lock.yaml
+      - "**/CHANGELOG.md"
+  custom_rules:
+    - name: House style
+      description: >-
+        Prose that people read follows the house style below: READMEs, CONTRIBUTING.md, changesets,
+        doc comments and pull request descriptions. Flag em dashes and sentences that drift from it.
+      file_paths:
+        - .claude/skills/house-style/SKILL.md
+      include:
+        - "**/*.md"
+        - .changeset/*.md
+
+pr_descriptions:
+  # The pull request template (.github/pull_request_template.md) is the description.
+  generate: false
