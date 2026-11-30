@@ -1,0 +1,32 @@
+CONTRIBUTING.md
+  s_e2312c155111db::t_43fa8cec4c891f 76,167,195,228,230,232,234,236,238-240,244,251,265
+  s_e2312c155111db::t_ef9e08d5e42f1e 306
+cubic.yaml
+  s_e2312c155111db::t_f9f3ff5000e540 1-48
+README.md
+  s_e2312c155111db::t_50d4bccf95b30b 72
+.github/labeler.yml
+  s_e2312c155111db::t_50d4bccf95b30b 42
+.github/workflows/rivi-bot.yml
+  s_e2312c155111db::t_50d4bccf95b30b 6-7
+.claude/skills/create-pr/SKILL.md
+  s_e2312c155111db::t_50d4bccf95b30b 59-60
+.github/pull_request_template.md
+  s_e2312c155111db::t_50d4bccf95b30b 96
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "af2235dab318dfb09e5a23ec7b2df252f72631d4",
+  "prompts": {},
+  "sessions": {
+    "s_e2312c155111db": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "8d68abae-55a9-4789-a157-29cb4e76a18e",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Rik Visser <rik@rivi.software>"
+    }
+  }
+}
