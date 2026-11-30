@@ -1,0 +1,25 @@
+CONTRIBUTING.md
+  s_e2312c155111db::t_a5b8fa7bcc4384 76
+.github/pull_request_template.md
+  s_e2312c155111db::t_a5b8fa7bcc4384 96
+.claude/skills/create-pr/SKILL.md
+  s_e2312c155111db::t_a5b8fa7bcc4384 59,67
+cubic.yaml
+  s_e2312c155111db::t_a5b8fa7bcc4384 31-32,38,41-42
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "88a3ab7808fa4dd2f47df4d1febb337d2c939bdb",
+  "prompts": {},
+  "sessions": {
+    "s_e2312c155111db": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "8d68abae-55a9-4789-a157-29cb4e76a18e",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Rik Visser <rik@rivi.software>"
+    }
+  }
+}
