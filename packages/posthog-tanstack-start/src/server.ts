@@ -56,7 +56,7 @@ const posthogServer = (): PostHog | null => {
         host: env.POSTHOG_HOST,
         flushAt: 1,
         flushInterval: 0,
-        before_send: redactEvent,
+        beforeSend: redactEvent,
       });
     } else {
       if (import.meta.env?.DEV && import.meta.env.MODE !== "test") {
@@ -72,9 +72,12 @@ const posthogServer = (): PostHog | null => {
 
 /** Puts a stand-in in the client's place (null: PostHog off), so a test can read what would have left the Worker. */
 export const installPostHogForTests = (
-  fake: Pick<PostHog, "captureImmediate" | "captureExceptionImmediate"> | null
+  fake: Pick<
+    PostHog,
+    "captureImmediate" | "captureAiImmediate" | "captureExceptionImmediate"
+  > | null
 ) => {
-  // SAFETY: the package calls these two methods alone, so a stand-in with them stands in for the client.
+  // SAFETY: the package calls these three methods alone, so a stand-in with them stands in for the client.
   client = fake as PostHog | null;
 };
 
@@ -154,8 +157,8 @@ const browserIdentity = (request: Request): BrowserIdentity => {
 
 /**
  * Send one event without blocking the response. Without a distinctId the event is anonymous (no person profile)
- * under `anonymousId`, so related events (one conversation's AI calls) still share an id. Its properties leave with
- * the secret paths (`setSecretPaths`) as their pattern.
+ * under `anonymousId`, so related events (one conversation's AI calls) still share an id. An `$ai_` event goes to
+ * PostHog's AI endpoint. Its properties leave with the secret paths (`setSecretPaths`) as their pattern.
  */
 export const captureServerEvent = (
   event: string,
@@ -170,18 +173,20 @@ export const captureServerEvent = (
     return;
   }
 
-  const anonymous = !distinctId;
+  const message = {
+    event,
+    // `||`: an empty id (`user?.id ?? ""`) is no person.
+    distinctId: distinctId || anonymousId || crypto.randomUUID(),
+    properties,
+    ...(!distinctId && { options: { process_person_profile: false } }),
+  };
+
   keepAlive(
     warnOnFailure(
       "posthog capture failed",
-      ph.captureImmediate({
-        event,
-        // `||`, as `anonymous` reads it: an empty id (`user?.id ?? ""`) is no person.
-        distinctId: distinctId || anonymousId || crypto.randomUUID(),
-        properties: anonymous
-          ? { ...properties, $process_person_profile: false }
-          : properties,
-      })
+      event.startsWith("$ai_")
+        ? ph.captureAiImmediate(message)
+        : ph.captureImmediate(message)
     )
   );
 };
@@ -226,7 +231,10 @@ export const captureServerException = (
   };
 
   // oxlint-disable-next-line promise/no-promise-in-callback -- not a callback: the rule reads an exported function whose first parameter is named `error` as an error-first one
-  const send = ph.captureExceptionImmediate(error, distinctId, properties);
+  const send = ph.captureExceptionImmediate(error, {
+    distinctId,
+    properties,
+  });
 
   keepAlive(warnOnFailure("posthog exception capture failed", send));
 };

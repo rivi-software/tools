@@ -26,7 +26,7 @@ The PostHog libraries are peer dependencies, so the app and this package share o
 
 The rollup plugin depends on `@posthog/cli`, whose build script pnpm 12 asks you to approve or deny. Deny it, because the CLI downloads its binary when it first runs: put `allowBuilds: { "@posthog/cli": false }` in `pnpm-workspace.yaml`.
 
-It needs TanStack Start 1.169 or later (with TanStack Router 1.170 or later), Vite 6, 7 or 8, posthog-node 5.57.1 or later and posthog-js 1.438.21 or later. The package is ESM only.
+It needs TanStack Start 1.169 or later (with TanStack Router 1.170 or later), Vite 6, 7 or 8, posthog-node 6 and posthog-js 1.438.21 or later. The package is ESM only.
 
 ## Entry points
 
@@ -96,7 +96,7 @@ With [`@rivi-software/deploy-watch`](https://github.com/rivi-software/tools/tree
 
 ## How it works
 
-- **The Worker.** `posthog-node` (its workerd build) sends every exception and event on its own (`captureExceptionImmediate`, `captureImmediate`) and keeps the send alive past the response with `waitUntil`. Nothing waits in a batch the isolate could drop.
+- **The Worker.** `posthog-node` (its workerd build) sends every exception and event on its own (`captureExceptionImmediate`, `captureImmediate`, and `captureAiImmediate` for an `$ai_` event) and keeps the send alive past the response with `waitUntil`. Nothing waits in a batch the isolate could drop.
 
   `captureServerException(error, { request, distinctId, properties })` sends the request's method, origin and path, never its query (which can hold a token or a search term). It also sends the browser's person and session, read from posthog-js' tracing headers on same-origin fetches, or from the SDK's cookie on a page load. That links the exception to the session replay.
 
@@ -136,7 +136,7 @@ With [`@rivi-software/deploy-watch`](https://github.com/rivi-software/tools/tree
 ## In your app's tests
 
 `vi.mock` does not reach a module your test worker already imported, so a test swaps the client instead:
-- `installPostHogForTests({ captureImmediate, captureExceptionImmediate })` puts a stand-in in its place. It gets the error and your properties as you passed them: the real client replaces the secret paths in them as it builds the event.
+- `installPostHogForTests({ captureImmediate, captureAiImmediate, captureExceptionImmediate })` puts a stand-in in its place. It gets the error and your properties as you passed them: the real client replaces the secret paths in them as it builds the event.
 - `installPostHogForTests(null)` turns PostHog off again.
 
 Pin `POSTHOG_PROJECT_TOKEN` empty in your test config, so no test reports to your production project.

@@ -18,6 +18,8 @@ type Sent =
       event: string;
       distinctId?: string;
       properties?: unknown;
+      options?: unknown;
+      ai?: true;
     };
 
 /** A property that holds itself, which `JSON.stringify` cannot write. */
@@ -30,12 +32,23 @@ const sent: Sent[] = [];
 
 const record = () => {
   installPostHogForTests({
-    captureImmediate: ({ event, distinctId, properties }) => {
-      sent.push({ event, distinctId, properties });
+    captureImmediate: ({ event, distinctId, properties, options }) => {
+      sent.push({ event, distinctId, properties, ...(options && { options }) });
 
       return Promise.resolve();
     },
-    captureExceptionImmediate: (exception, distinctId, properties) => {
+    captureAiImmediate: ({ event, distinctId, properties, options }) => {
+      sent.push({
+        event,
+        distinctId,
+        properties,
+        ...(options && { options }),
+        ai: true,
+      });
+
+      return Promise.resolve(undefined);
+    },
+    captureExceptionImmediate: (exception, { distinctId, properties } = {}) => {
       sent.push({ exception, distinctId, properties });
 
       return Promise.resolve();
@@ -44,12 +57,14 @@ const record = () => {
 };
 
 /**
- * posthog-node's own client, which builds each event and runs `before_send`, from a fresh module: one with no client
+ * posthog-node's own client, which builds each event and runs `beforeSend`, from a fresh module: one with no client
  * yet, so it makes the real one from the Worker's vars. `bodies` holds each request body as PostHog would get it.
  */
 const realClient = async () => {
   const bodies: string[] = [];
-  vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => {
+  const urls: string[] = [];
+  vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+    urls.push(String(url));
     const gzipped = new Response(init.body).body;
     bodies.push(
       await new Response(
@@ -62,7 +77,7 @@ const realClient = async () => {
   vi.resetModules();
   const server = await import("../src/server.js");
 
-  return { server, bodies };
+  return { server, bodies, urls };
 };
 
 describe("the Worker's PostHog client", () => {
@@ -273,7 +288,9 @@ describe("the Worker's PostHog client", () => {
         {
           event: "$ai_generation",
           distinctId: "conv_1",
-          properties: { $ai_model: "m", $process_person_profile: false },
+          properties: { $ai_model: "m" },
+          options: { process_person_profile: false },
+          ai: true,
         },
       ]);
     });
@@ -285,9 +302,26 @@ describe("the Worker's PostHog client", () => {
         {
           event: "$ai_generation",
           distinctId: "conv_1",
-          properties: { $ai_model: "m", $process_person_profile: false },
+          properties: { $ai_model: "m" },
+          options: { process_person_profile: false },
+          ai: true,
         },
       ]);
+    });
+
+    it("sends an AI event without a person to PostHog's AI endpoint", async () => {
+      const { server, bodies, urls } = await realClient();
+      server.captureServerEvent(
+        "$ai_generation",
+        undefined,
+        { $ai_model: "m" },
+        "conv_1"
+      );
+
+      await vi.waitFor(() => expect(bodies).toHaveLength(1));
+      expect(urls[0]).toMatch(/\/i\/v1\/ai\/events$/u);
+      expect(bodies[0]).toContain('"process_person_profile":false');
+      expect(bodies[0]).toContain('"conv_1"');
     });
 
     it("sends a secret page's address in an event's properties as the route's pattern", async () => {
