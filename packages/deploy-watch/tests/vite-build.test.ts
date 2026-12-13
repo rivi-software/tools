@@ -92,15 +92,18 @@ interface BuildFileBody {
 
 /**
  * Builds `APP` with `changes` applied, and `plugins` beside deploy-watch, and reads its
- * `build.json`; `seen` collects what `modules` saw.
+ * `build.json`; `seen` collects what `modules` saw. The build runs in `app`, the same directory
+ * each time unless told otherwise, as on a CI runner: since Vite 8.4 a chunk's name depends on
+ * where the project lies.
  */
 const buildApp = async (
   changes: Record<string, string> = {},
   seen: { id: string; importers: readonly string[] }[] = [],
   buildId = "abc123",
-  plugins: Plugin[] = []
+  plugins: Plugin[] = [],
+  app = path.join(root, "app")
 ): Promise<BuildFileBody> => {
-  const app = mkdtempSync(path.join(tmpdir(), "deploy-watch-app-"));
+  rmSync(app, { recursive: true, force: true });
 
   try {
     for (const [file, code] of Object.entries({ ...APP, ...changes })) {
@@ -144,14 +147,15 @@ const buildApp = async (
 };
 
 /**
- * A stand-in for posthog-cli, which the PostHog plugin runs in event mode to resolve the release:
- * like PostHog's API, it answers one id for each release name and version.
+ * A stand-in for posthog-cli, which the PostHog plugin runs in event mode to resolve the release
+ * (`error-tracking release`): like PostHog's API, it answers one id for each release name and
+ * version.
  */
 const POSTHOG_CLI = [
   "#!/usr/bin/env node",
   'const { createHash } = require("node:crypto");',
   "const args = process.argv.slice(2);",
-  'if (args[0] === "release" && args[1] === "resolve") {',
+  'if (args[0] === "error-tracking" && args[1] === "release") {',
   '  process.stdout.write(createHash("sha256").update(args.join(" ")).digest("hex").slice(0, 32));',
   "}",
 ].join("\n");
@@ -379,6 +383,21 @@ describe("the Vite plugin in a real build", () => {
       shellClient: false,
       shellModules: before.modules,
     });
+  }, 60_000);
+
+  it("the same code built in another directory changes no module's fingerprint", async () => {
+    const here = await buildApp();
+
+    // Vite may name the chunks after where the project lies, as on another runner.
+    const elsewhere = await buildApp(
+      {},
+      [],
+      "abc123",
+      [],
+      path.join(root, "elsewhere")
+    );
+
+    expect(elsewhere.modules).toStrictEqual(here.modules);
   }, 60_000);
 
   it("the build's id in the browser code changes the client, but no module's fingerprint", async () => {
