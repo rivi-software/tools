@@ -1,5 +1,11 @@
 # @rivi-software/workers-mail
 
+## 1.1.2
+
+### Patch Changes
+
+- 3bde20b: Depend on `@opencoredev/email-sdk` 3.1.0 or later instead of 3.0.1. `sendMail` picks the same transport and falls back from SES to the binding as before. A send through SES now reuses its derived signing key for the day instead of deriving it again on every send.
+
 ## 1.1.1
 
 ### Patch Changes

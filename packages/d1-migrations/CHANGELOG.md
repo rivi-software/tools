@@ -1,5 +1,11 @@
 # @rivi-software/d1-migrations
 
+## 1.0.2
+
+### Patch Changes
+
+- 3bde20b: Depend on `minimatch` 11.0.9 or later instead of 11.0.8. A numeric brace range inside a `!()`, `*()` or `+()` extglob, such as `!(v{1..3}).sql`, now expands. Before, it stayed unexpanded and matched as written. Other globs match the same files as before.
+
 ## 1.0.1
 
 ### Patch Changes
