@@ -1,0 +1,21 @@
+.changeset/email-sdk-3-1-0.md
+  s_8232f41fe1ebc6::t_8853d6809280ff 1-5
+.changeset/minimatch-11-0-9.md
+  s_8232f41fe1ebc6::t_bbcd7d959b5868 1-6
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "e4508d4a94ef15de10aee21813a3b25806e41e18",
+  "prompts": {},
+  "sessions": {
+    "s_8232f41fe1ebc6": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "9280e3bb-bdde-445f-ba36-2a03b775af4a",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Rik Visser <rik@arakun.ai>"
+    }
+  }
+}
