@@ -1,0 +1,29 @@
+.changeset/vite-preload-marker-fingerprint.md
+  s_04bfed88becdfa::t_87f624bb8cf84f 1-5
+packages/deploy-watch/src/vite.ts
+  s_04bfed88becdfa::t_ba1b68ddc677e7 332
+  s_04bfed88becdfa::t_52c8bc1df54c5d 118-125
+packages/deploy-watch/tests/vite-build.test.ts
+  s_04bfed88becdfa::t_82120690f789eb 150-152,158
+  s_04bfed88becdfa::t_3af2512a8103d3 390,399
+  s_04bfed88becdfa::t_20d8de5522dfaa 388-389,391-398,400-402
+  s_04bfed88becdfa::t_183d023dff3535 95-97,103-104,106
+packages/workers-mail/src/index.ts
+  s_04bfed88becdfa::t_3862d550b5e4d8 568-572
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "548d3fcce1f85545557821cd629225bbacd2a761",
+  "prompts": {},
+  "sessions": {
+    "s_04bfed88becdfa": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "61ac2bb5-3641-4ced-8c65-68fe97013428",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Rik Visser <rik@arakun.ai>"
+    }
+  }
+}
