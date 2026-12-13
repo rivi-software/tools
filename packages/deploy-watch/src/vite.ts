@@ -115,6 +115,14 @@ const withoutPostHogIds = (text: string) =>
     .replaceAll(POSTHOG_IDS, "$<key>\0")
     .replaceAll(POSTHOG_CHUNK_ID_COMMENT, "");
 
+// Vite marks each lazy import's preload list with `__VITE_PRELOAD__`, which it replaces with the
+// list after this plugin reads the bundle. Since Vite 8.4 the marker ends in a hash that changes
+// from one build of the same code to the next, so a module's fingerprint reads it without one.
+const VITE_PRELOAD_MARKER = /__VITE_PRELOAD__[\da-f]{32}/gu;
+
+const withoutBuildIds = (text: string) =>
+  withoutPostHogIds(text).replaceAll(VITE_PRELOAD_MARKER, "__VITE_PRELOAD__");
+
 const digest = (content: string | Uint8Array): string =>
   createHash("sha256").update(content).digest("hex").slice(0, 16);
 
@@ -321,7 +329,7 @@ const fingerprintBundle = (
     short !== null && (run === short || run.includes(id));
 
   const normalize = (text: string) =>
-    withoutPostHogIds(text).replaceAll(NAME_RUN, (run) =>
+    withoutBuildIds(text).replaceAll(NAME_RUN, (run) =>
       names.has(run) || isId(run) ? "\0" : run
     );
 
