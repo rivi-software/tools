@@ -565,9 +565,11 @@ const sendThrough = async (
         configurationSet: options.configurationSet ?? env.SES_CONFIGURATION_SET,
       });
     } catch (error) {
-      if (
-        !(error instanceof MailError && error.status !== undefined && env.EMAIL)
-      ) {
+      if (!(
+        error instanceof MailError &&
+        error.status !== undefined &&
+        env.EMAIL
+      )) {
         throw error;
       }
 
