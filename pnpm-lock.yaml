@@ -199,8 +199,8 @@ importers:
   packages/d1-migrations:
     dependencies:
       minimatch:
-        specifier: ^11.0.9
-        version: 11.0.9
+        specifier: ^11.0.12
+        version: 11.0.12
     devDependencies:
       '@cloudflare/workers-types':
         specifier: 5.20261203.1
@@ -283,8 +283,8 @@ importers:
         specifier: ^5.3.2
         version: 5.3.2
       minimatch:
-        specifier: ^11.0.9
-        version: 11.0.9
+        specifier: ^11.0.12
+        version: 11.0.12
     devDependencies:
       vite:
         specifier: 8.4.1
@@ -2583,8 +2583,8 @@ packages:
       kerberos:
         optional: true
 
-  minimatch@11.0.9:
-    resolution: {integrity: sha512-KCFkfyjqerNlSstjlhIGNXIKZGA/6O4V4RlhZ+Dsr621SPPw0mzlypE9D9ZOoPiVefHID+j7/XuMMlqfD/F60Q==}
+  minimatch@11.0.12:
+    resolution: {integrity: sha512-dGyog28vhmnAFXZovYZ1g2HRZoWBXiVSkNSttBGkPU/1u33JN7ZX/iY+xsXbrDcTkkFfeG9kLrJ89IuHZvoxRg==}
     engines: {node: 20 || >=22}
 
   mlly@1.8.2:
@@ -5188,7 +5188,7 @@ snapshots:
       - bufferutil
       - utf-8-validate
 
-  minimatch@11.0.9:
+  minimatch@11.0.12:
     dependencies:
       '@isaacs/nonrecursive-glob-match': 1.1.0
       brace-expansion: 5.0.12
