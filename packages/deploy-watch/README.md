@@ -19,7 +19,7 @@ A deploy that leaves every browser file as it was (a server-only commit, in an a
 npm install @rivi-software/deploy-watch
 ```
 
-It needs a Vite build (6, 7 or 8). The React entry point needs React 18 or 19. It is ESM only.
+It needs a Vite build (6, 7 or 8), or a Next.js 16 app with the App Router (see [Next.js](#nextjs)). The React entry point needs React 18 or 19. It is ESM only.
 
 ## Usage
 
@@ -136,6 +136,82 @@ PostHog's source map plugin, `@posthog/rollup-plugin`, writes a snippet into eve
 - **The loop guard.** Before it reloads, the tab writes the build it reloads for, and the time, into its session storage (`deploy-watch:reloaded-for`). If the page that comes back still runs another build (a server that renders the old build after the assets moved on, or a cache that still serves the old page), that build is not new to the tab again for ten minutes (`LOOP_GUARD_MS`). A loop takes seconds, so after that a check tries again: once the cache has expired, the tab moves onto the build, and a cache that serves the old page for longer costs at most one reload in ten minutes. Before the reload for a chunk of the live build, the tab writes that build and the time to `deploy-watch:chunk-retry-for`. An error screen's reload, onto either build, happens only once its guard is written. Where the browser refuses session storage (Safari with site data blocked, some embedded web views), nothing would stop a loop, so the screen shows the error instead. Without the guard, a reload from the notice, which the user starts, still happens, and so does the whole-page load at a move to another page. A bare build id, as earlier versions wrote it, holds for ten minutes from when the page loaded.
 - **A reload that does not happen.** `isReloadingOntoNewBuild()` is true once either reload has started, so error reporting can drop what fails until the page is gone. The page can stay, though: the user stays at its unsaved-work prompt, or the back/forward cache brings it back. So the first key or pointer press after the reload started, or the restore, makes it false again: the notice and the next move to another page reload again, an error screen shows its error, and errors are reported again. A press during a reload that is only slow counts too: the user can start the reload again, which the browser takes as a new navigation, and an error screen that was waiting on it shows its error until the page is gone. A held key's repeats are no new press.
 
+## Next.js
+
+A Next.js 16 app with the App Router, built with Turbopack and deployed with [OpenNext for Cloudflare](https://opennext.js.org/cloudflare), gets the same behaviour: the next move to another page loads the whole page, the notice and the error screen work as above. Next.js has no plugin hook after its build and no event before its router moves, so the setup has four parts.
+
+```ts
+// next.config.ts
+import type { NextConfig } from "next";
+import { withDeployWatch } from "@rivi-software/deploy-watch/next";
+
+const nextConfig: NextConfig = {
+  /* … */
+};
+
+export default withDeployWatch(nextConfig);
+```
+
+```jsonc
+// package.json: build.json goes into the assets OpenNext serves, after its build.
+"build": "opennextjs-cloudflare build && deploy-watch-next"
+```
+
+```ts
+// instrumentation-client.ts: Next.js runs it before the app hydrates.
+import {
+  followNewBuildOnLinks,
+  followNewBuildOnTransition,
+  startDeployWatch,
+} from "@rivi-software/deploy-watch";
+
+startDeployWatch();
+followNewBuildOnLinks();
+
+export const onRouterTransitionStart = followNewBuildOnTransition();
+```
+
+```tsx
+// app/layout.tsx, a server component.
+import { BuildMeta } from "@rivi-software/deploy-watch/react";
+
+<html lang="en">
+  <head>
+    <BuildMeta />
+  </head>
+  <body>{children}</body>
+</html>;
+
+// app/error.tsx (and app/global-error.tsx): the error screen.
+"use client";
+import { useChunkErrorRecovery } from "@rivi-software/deploy-watch/react";
+
+export default function ErrorScreen({ error }: { error: Error }) {
+  if (useChunkErrorRecovery(error)) return null;
+  return <CrashScreen error={error} />;
+}
+```
+
+A notice is a client component with `useNewBuildNotice()`, as in [Usage](#usage). If `instrumentation-client.ts` already exports `onRouterTransitionStart`, call the function `followNewBuildOnTransition()` returns from it, with the same arguments.
+
+### How it works with Next.js
+
+- **The build's id.** `withDeployWatch(nextConfig, { buildId? })` reads the id as the Vite plugin does, during `next build` alone; `next dev` gets none. It gives the id to the server bundles only (`compiler.defineServer`), which Turbopack applies to server components and server rendering alike. The browser gets where `build.json` and the assets directory are (`compiler.define`), under `basePath`. It adds the package to `transpilePackages`, since a define reaches only code the build bundles. It returns the config as a function of the phase, which Next.js accepts, and takes one too.
+- **The build's file.** After the compile (`compiler.runAfterProductionCompile`), the config writes the build's file into Next.js's static directory, as `.next/static/deploy-watch-<id>.json`. It is served at `/_next/static/deploy-watch-<id>.json` as the page's own build's copy, which a host that keeps a replaced build's `/_next/static` files keeps too. `deploy-watch-next [assets dir]` then copies it to `build.json` at the root of the assets: `.open-next/assets` by default, or `.open-next/assets/<basePath>` with a `basePath`. A build without an id writes neither, and the command says so and exits 0.
+- **The fingerprint.** `client` covers the name and content of every file in `.next/static` but source maps. Next.js names one directory there after its own build id, which changes with every build; its files count under one name, so a deploy that changed only the server code is not new to an open tab. There are no module fingerprints yet, so `useNewBuildNotice({ module })` shows for every newer build.
+- **The move.** The App Router has no event before it moves, so two parts cover its moves:
+  - `followNewBuildOnLinks()` listens to clicks on `document` before the app does. Once a newer build is live, it prevents the default of a plain click on a link to another page of the app, which `<Link>` takes as handled, so the router stays where it is. The app's own handlers still run; one that prevents the default too, to handle the click itself, keeps the tab where it is. Otherwise the tab loads the link's address as a whole page once the click is over, after writing the loop guard. A click with a modifier key or another button, on a link with a `target` or `download`, to another origin or within the page stays the router's.
+  - `followNewBuildOnTransition()` gives Next.js's `onRouterTransitionStart` the other moves: back and forward load the address the browser moved to, and `router.push` or `router.replace` load the address they name. Next.js goes on with a move once the hook returns, so this is the second line: the whole-page load takes over from it.
+- **Missing chunks.** `isChunkLoadError` knows Turbopack's `ChunkLoadError` ("Failed to load chunk …") and webpack's ("Loading chunk … failed", "Loading CSS chunk … failed"), so `useChunkErrorRecovery` in `app/error.tsx` works as with Vite. Turbopack retries a chunk that failed on the network before it gives up. There is no `vite:preloadError`, so a failed chunk is checked when an error screen asks.
+- **`BuildMeta`.** `./react` is a client module (`"use client"`), so a server component renders `BuildMeta` as a client component: the server writes the id, and the browser reads the tag back.
+
+### Limits with Next.js
+
+- It covers the App Router; the Pages Router is untested.
+- Next.js already loads the whole page when a navigation's request reaches a server with another build id. This package moves the tab before that request, also for a page the router already prefetched, and adds the notice and the error screen's recovery.
+- `deploy-watch-next` expects the assets in one directory that the host serves at the app's root, as OpenNext's are. An `assetPrefix` on another host is not supported: pass `buildFile` to `startDeployWatch` and serve `build.json` yourself.
+- Whether the browser lets a whole-page load started from `onRouterTransitionStart` win over the client navigation Next.js goes on with is up to the browser; links do not depend on it, since the router never starts.
+
 ## Without a client router (Astro)
 
 Links load whole pages, so they reach the new build on their own. A page can still miss the code it loads later: an island that hydrates on scroll, or a chunk a dynamic import brings. Add the plugin under `vite.plugins` in `astro.config.mjs`, then write the meta from the base layout and hand each failure to `recoverFromChunkError`:
@@ -192,9 +268,11 @@ From `@rivi-software/deploy-watch` (browser and server; on the server, and in a 
 | Export | What |
 | --- | --- |
 | `startDeployWatch({ buildFile? })` | Starts the tab's watch; call it in the browser before the app renders |
+| `followNewBuildOnLinks()` | Makes the next plain click on a link to another page of the app a whole-page load once the build is new, for a router with no event before it moves (Next.js's App Router); returns the function that stops it |
+| `followNewBuildOnTransition()` | A function for Next.js's `onRouterTransitionStart`: back, forward, `router.push` and `router.replace` to another page load the whole page once the build is new |
 | `followNewBuild(router)` | Makes the router's next move to another path a whole-page load once the build is new, whether the watch starts before or after it; returns the unsubscribe |
 | `recoverFromChunkError(error)` | Resolves `true` when `error` is a missing chunk and the page is reloading, `false` when the error screen should show |
-| `isChunkLoadError(error)` | Whether `error` is a chunk of script or style that did not load |
+| `isChunkLoadError(error)` | Whether `error` is a chunk of script or style that did not load, with Vite, Turbopack or webpack |
 | `isNewBuildLive()`, `subscribeToNewBuild(listener)` | Whether a newer build with other browser code is live; a listener for the moment it is, for what the tab learns after, and for a dismissed notice (returns the unsubscribe) |
 | `isModuleChanged(module)` | Whether a newer build is live and changes `module`, or the tab cannot tell |
 | `learnPageBuild()` | Reads `build.json` once, unless a check already has, so `isModuleChanged` can compare later deploys with the page's own build. `startDeployWatch()` calls it once the browser is idle; call it to read sooner |
@@ -208,9 +286,10 @@ From `@rivi-software/deploy-watch` (browser and server; on the server, and in a 
 | `BUILD_META_NAME`, `BUILD_FILE` | `deploy-watch-build` and `/build.json` |
 | `CHECK_SPACING_MS`, `CHECK_INTERVAL_MS` | A minute between checks the tab's own activity starts, unless it comes back online after a check that got no answer; ten minutes between checks while it is visible |
 | `RELOADED_FOR_KEY`, `CHUNK_RETRY_KEY`, `LOOP_GUARD_MS` | The session storage keys of the [loop guard](#how-it-works), and how long it holds: ten minutes |
-| Types | `BuildFile`, `StartOptions`, `DeployWatch`, `DeployWatchDeps`, `NavigationEvent`, `NavigationEvents` |
+| `linkDestination(event, here)` | Where a plain click on a link to another page of the app goes, or `null`, as `followNewBuildOnLinks` reads it |
+| Types | `BuildFile`, `StartOptions`, `DeployWatch`, `DeployWatchDeps`, `NavigationEvent`, `NavigationEvents`, `RouterTransitionType` |
 
-From `@rivi-software/deploy-watch/react` (server and browser):
+From `@rivi-software/deploy-watch/react` (server and browser; a client module, `"use client"`, under React Server Components):
 
 | Export | What |
 | --- | --- |
@@ -228,9 +307,21 @@ From `@rivi-software/deploy-watch/vite` (Vite config):
 | `PACKAGE_PATTERN` | What the plugin bundles into server builds |
 | Types | `DeployWatchOptions`, `LazyFile` |
 
+From `@rivi-software/deploy-watch/next` (Next.js config, and Node after the build):
+
+| Export | What |
+| --- | --- |
+| `withDeployWatch(nextConfig, { buildId? })` | Wraps a Next.js config, an object or a function of the phase: the server gets the build's id, the browser where `build.json` is, and the build its own file in `.next/static`; an empty `buildId` turns the watch off |
+| `publishNextBuildFile(assetsDir)` | What `deploy-watch-next` does: copies the build's own file to `build.json` in `assetsDir`; resolves `{ status: "published", id, file }` or `{ status: "no-build-id" }` |
+| `writeNextBuildFile(staticDir, id)`, `fingerprintNextStatic(staticDir)` | Writes the build's own file into a static directory; the `client` fingerprint of one |
+| `NEXT_ASSETS_DIR`, `OPENNEXT_ASSETS`, `PACKAGE_NAME` | `_next/static`, `.open-next/assets` and the package's name in `transpilePackages` |
+| Types | `WithDeployWatchOptions`, `NextConfigExport`, `DeployWatchNextConfig`, `PublishResult` |
+
+The command `deploy-watch-next [assets dir]` copies the build's file to `build.json` in the assets directory, `.open-next/assets` by default.
+
 ## Development
 
-The tests in `tests/` cover the watch over injected dependencies: the spacing between checks, the shared request, the loop guard, the reload and a reload that does not happen, chunk recovery, the router's moves, the page's own build and its copy after a deploy, asked again after a request that failed, module changes and the notice's dismissal. They also cover the watch started in a stand-in browser tab, with its first read once the browser is idle and a router followed before or after it starts, an error screen's check for each error it renders (in happy-dom), the Vite plugin's hooks, a real server build against the package as npm installs it, and real browser builds whose fingerprints change only with the code each module brings. In this directory, run `pnpm run test`, `pnpm run check` and `pnpm run build`.
+The tests in `tests/` cover the watch over injected dependencies: the spacing between checks, the shared request, the loop guard, the reload and a reload that does not happen, chunk recovery, the router's moves, the page's own build and its copy after a deploy, asked again after a request that failed, module changes and the notice's dismissal. They also cover the watch started in a stand-in browser tab, with its first read once the browser is idle and a router followed before or after it starts, an error screen's check for each error it renders (in happy-dom), the Vite plugin's hooks, a real server build against the package as npm installs it, and real browser builds whose fingerprints change only with the code each module brings. For Next.js, they cover the config and the command, the static directory's fingerprint, the link and router-transition followers (in happy-dom), Turbopack's and webpack's chunk errors, and a real `next build` of an App Router app against the package as npm installs it. In this directory, run `pnpm run test`, `pnpm run check` and `pnpm run build`.
 
 ## License
 

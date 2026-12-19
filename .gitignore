@@ -11,3 +11,6 @@ coverage/
 .dev.vars*
 !.dev.vars.example
 .wrangler/
+
+# The Next.js app a deploy-watch test builds, should a run stop before it removes it.
+.next-build-*/

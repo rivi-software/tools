@@ -1,9 +1,15 @@
-import { createHash } from "node:crypto";
 import { realpathSync } from "node:fs";
 import path from "node:path";
 
 import type { Plugin, Rollup } from "vite";
 
+import {
+  combine,
+  commitFromEnvironment,
+  digest,
+  isCI,
+  noBuildIdWarning,
+} from "./build.js";
 import { ownBuildFilePath } from "./own-build-file.js";
 
 /** A file the browser loads lazily (a dynamic import's target), as `modules` sees it. */
@@ -50,37 +56,7 @@ export const buildFileUnder = (base: string | undefined): string => {
   return `${base.endsWith("/") ? base : `${base}/`}build.json`;
 };
 
-// Where CI services put the commit they build, read in this order: Cloudflare Workers Builds,
-// Cloudflare Pages, GitHub Actions, then GitLab CI and the services that share its name for it.
-const COMMIT_VARIABLES = [
-  "WORKERS_CI_COMMIT_SHA",
-  "CF_PAGES_COMMIT_SHA",
-  "GITHUB_SHA",
-  "CI_COMMIT_SHA",
-] as const;
-
-const commitFromEnvironment = (): string => {
-  for (const name of COMMIT_VARIABLES) {
-    const value = process.env[name];
-
-    if (value) {
-      return value;
-    }
-  }
-
-  return "";
-};
-
-const isCI = (): boolean => {
-  const ci = process.env.CI;
-
-  return !!ci && ci !== "false" && ci !== "0";
-};
-
-const NO_BUILD_ID =
-  "[deploy-watch] This build has no id, so the watch is off: tabs open on the previous deploy " +
-  `will not move onto it. None of ${COMMIT_VARIABLES.join(", ")} is set; pass the id as ` +
-  '`deployWatch({ buildId })`, or `buildId: ""` to keep the watch off without this warning.';
+const NO_BUILD_ID = noBuildIdWarning("deployWatch(…)");
 
 // A framework may resolve its Vite config, and so run these hooks, once per build it runs.
 let warnedNoBuildId = false;
@@ -123,9 +99,6 @@ const VITE_PRELOAD_MARKER = /__VITE_PRELOAD__[\da-f]{32}/gu;
 const withoutBuildIds = (text: string) =>
   withoutPostHogIds(text).replaceAll(VITE_PRELOAD_MARKER, "__VITE_PRELOAD__");
 
-const digest = (content: string | Uint8Array): string =>
-  createHash("sha256").update(content).digest("hex").slice(0, 16);
-
 const realPath = (file: string): string => {
   try {
     return realpathSync(file);
@@ -133,9 +106,6 @@ const realPath = (file: string): string => {
     return file;
   }
 };
-
-const combine = (fingerprints: Iterable<string>): string =>
-  digest([...fingerprints].toSorted().join("\n"));
 
 /** Whether an output's content is code or text, rather than bytes. */
 const isTextContent = (content: string | Uint8Array): content is string =>
