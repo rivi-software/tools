@@ -2,9 +2,9 @@
 
 [![npm version](https://img.shields.io/npm/v/@rivi-software/posthog-tanstack-start?label=npm&color=0b6b3a)](https://www.npmjs.com/package/@rivi-software/posthog-tanstack-start) [![CI status](https://img.shields.io/github/check-runs/rivi-software/tools/main?nameFilter=CI%20%2F%20verify&label=CI)](https://github.com/rivi-software/tools/commits/main) [![MIT License](https://img.shields.io/badge/license-MIT-0b6b3a)](LICENSE)
 
-[PostHog](https://posthog.com) error tracking for [TanStack Start](https://tanstack.com/start) apps on Cloudflare Workers:
+[PostHog](https://posthog.com) error tracking for [TanStack Start](https://tanstack.com/start) apps on Cloudflare Workers, and for [Next.js](https://nextjs.org) apps there too (built with [OpenNext](https://opennext.js.org/cloudflare)); the name stays from where it started, and [Next.js](#nextjs) has its own section:
 - the Worker's exceptions and events, through `posthog-node`
-- Start middlewares that report what server functions and server routes throw
+- Start middlewares that report what server functions and server routes throw, or Next.js' `onRequestError`
 - the browser SDK, loaded after hydration
 - redaction of routes whose address is a credential
 - the source map upload
@@ -23,6 +23,7 @@ The PostHog libraries are peer dependencies, so the app and this package share o
 - `posthog-node`: `./server` and `./start` need it.
 - `posthog-js`: only `./browser` needs it.
 - `@posthog/rollup-plugin`: only `./vite` needs it.
+- `@posthog/nextjs-config` and `next`: only `./next-config` and `./next` need them ([Next.js](#nextjs)).
 
 The rollup plugin depends on `@posthog/cli`, whose build script pnpm 12 asks you to approve or deny. Deny it, because the CLI downloads its binary when it first runs: put `allowBuilds: { "@posthog/cli": false }` in `pnpm-workspace.yaml`.
 
@@ -36,6 +37,8 @@ It needs TanStack Start 1.169 or later (with TanStack Router 1.170 or later), Vi
 | `…/start` | `posthogFunctionErrors`, `posthogRequestErrors` (the Start middlewares), `getPostHogBrowserConfig` (the browser's settings, for the router's `dehydrate`) | TanStack Start, both sides |
 | `…/browser` | `initPostHog(config, options)`, `withPostHog`, `captureClientException`, `redactSecretPaths`, `PostHogBrowserConfig` | The browser |
 | `…/vite` | `posthogSourcemaps({ releaseName, releaseVersion })`, `PostHogSourcemapOptions` | Vite config |
+| `…/next` | `onRequestError` (for `instrumentation.ts`), `posthogBrowserConfig(env)` (the browser's settings, for a root layout) | Next.js on the Worker |
+| `…/next-config` | `withPostHogSourcemaps(nextConfig, { releaseName, releaseVersion })`, `PostHogSourcemapOptions` | `next.config.ts` |
 
 TanStack Start compiles this package as it compiles the app's own code, because the package peer-depends on `@tanstack/react-start`. So the middlewares' server code and `getPostHogBrowserConfig` stay out of the browser's bundle.
 
@@ -132,6 +135,74 @@ With [`@rivi-software/deploy-watch`](https://github.com/rivi-software/tools/tree
 - **Source maps.** `posthogSourcemaps` uploads the browser's maps and the server environments' maps as release `releaseName` at `releaseVersion`. The version defaults to `GITHUB_SHA`, else `WORKERS_CI_COMMIT_SHA`. The browser's maps are deleted after the upload, so they are never served. The server's stay on disk for Wrangler's own upload (`upload_source_maps`). Without `POSTHOG_PERSONAL_API_KEY` it returns no plugins, so a local build uploads nothing and needs no PostHog credentials.
 
   The plugin writes a snippet into every browser chunk that holds the chunk's id and, in event mode (the default), the release's id. Every release then renames every browser chunk, a server-only commit too. With [`@rivi-software/deploy-watch`](https://github.com/rivi-software/tools/tree/main/packages/deploy-watch#with-posthogs-source-map-upload), every deploy that uploads source maps is a new browser build: each open tab loads the whole page at its next navigation, and a notice without `module` shows after each deploy. A notice per module still shows only once a deploy changed that module's code.
+
+## Next.js
+
+`./server` and `./browser` work in a Next.js app on Workers as they are. Two entry points stand in for what is TanStack Start's: `./next-config` for the source map upload, which Turbopack cannot take as a Vite plugin, and `./next` for the middlewares and `getPostHogBrowserConfig`. It needs Next.js 16 and its Turbopack build (the default).
+
+```bash
+npm install @rivi-software/posthog-tanstack-start posthog-node posthog-js
+npm install --save-dev @posthog/nextjs-config
+```
+
+```ts
+// next.config.ts
+import { withPostHogSourcemaps } from "@rivi-software/posthog-tanstack-start/next-config";
+
+export default withPostHogSourcemaps({ /* the app's own config */ }, { releaseName: "web" });
+```
+
+```ts
+// instrumentation.ts (src/instrumentation.ts with a src directory)
+export { onRequestError } from "@rivi-software/posthog-tanstack-start/next";
+```
+
+```tsx
+// app/layout.tsx
+import { env } from "cloudflare:workers";
+import { connection } from "next/server";
+import { posthogBrowserConfig } from "@rivi-software/posthog-tanstack-start/next";
+
+import { PostHogInit } from "./posthog-init";
+
+export default async function RootLayout({ children }: { children: React.ReactNode }) {
+  // The Worker vars of the request, not of the build: without it, a static page bakes in the build's.
+  await connection();
+
+  return (
+    <html lang="en">
+      <body>
+        <PostHogInit config={posthogBrowserConfig(env)} />
+        {children}
+      </body>
+    </html>
+  );
+}
+```
+
+```tsx
+// app/posthog-init.tsx
+"use client";
+
+import { initPostHog, type PostHogBrowserConfig } from "@rivi-software/posthog-tanstack-start/browser";
+import { useEffect } from "react";
+
+export const PostHogInit = ({ config }: { config: PostHogBrowserConfig | null }) => {
+  useEffect(() => initPostHog(config, { person_profiles: "identified_only" }), [config]);
+
+  return null;
+};
+```
+
+An error boundary (`error.tsx`, `global-error.tsx`) reports what it catches with `useEffect(() => captureClientException(error), [error])`, as the router's `defaultOnCatch` does in TanStack Start.
+
+The build script stays as it is (`opennextjs-cloudflare build`, or `next build`), with the same build env as `./vite`: `POSTHOG_PERSONAL_API_KEY`, `POSTHOG_PROJECT_ID` and `POSTHOG_API_HOST` ([Configuration](#configuration)).
+
+- **Source maps.** Without `POSTHOG_PERSONAL_API_KEY`, `withPostHogSourcemaps` hands the config back as it is and loads nothing of PostHog's, so a local build needs neither credentials nor `@posthog/nextjs-config`. With it, it passes the config to `withPostHogConfig` from [`@posthog/nextjs-config`](https://posthog.com/docs/error-tracking/upload-source-maps/nextjs), PostHog's own, with the release and the build env: that turns on the browser's source maps and Turbopack's debug ids, puts the release's id into the build, and uploads the maps with PostHog's CLI from Next.js' `runAfterProductionCompile` hook, inside `next build`. Every map is deleted after the upload, the server's too, before OpenNext copies `.next/static` into `.open-next/assets`, so none is ever served. An upload that fails fails the build, as with `./vite`. `withPostHogSourcemaps` goes outermost, around any other config wrapper.
+- **Request errors.** Next.js answers what a server component, a route handler, a server action or the proxy throws before the Worker's `fetch` sees it, and calls `onRequestError` from `instrumentation.ts` instead. `onRequestError` rebuilds the request on the address it was asked on and reports it with `captureServerException`, so the event has the same address, person and session, with Next.js' route (`next_route_path`, such as `/t/[token]`), router, route type and render source. Next.js leaves out `redirect()` and `notFound()`. List secret paths for `setSecretPaths` and `redactSecretPaths` in TanStack Router's syntax: `/t/$token` for `app/t/[token]`.
+- **The browser's settings.** `posthogBrowserConfig(env)` reads `POSTHOG_PROJECT_TOKEN` and `POSTHOG_HOST` from the vars it is handed, and answers null when the token is empty, which turns PostHog off on the client.
+
+What is not covered: whether a server stack frame resolves to its source. The server's maps are uploaded for Next.js' own server chunks, which OpenNext and Wrangler bundle again into the Worker.
 
 ## In your app's tests
 
