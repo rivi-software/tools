@@ -27,34 +27,36 @@ const firstValue = (value: string | string[] | undefined) =>
 /**
  * A `Request` for `captureServerException`, rebuilt from what Next.js hands `onRequestError`: its address on
  * the Host header the app was asked on, and the headers that say who asked (posthog-js' tracing headers, its
- * cookie). Null when the method is one a `Request` cannot have.
+ * cookie). Null when no `Request` can be made of it, such as for a malformed path or a method a `Request`
+ * cannot have: the error still goes, without the request.
  */
 const toRequest = ({ path, method, headers }: NextErrorRequest) => {
   const host = firstValue(headers.host);
   const protocol = firstValue(headers["x-forwarded-proto"]) ?? "https";
-  let url: URL;
 
-  try {
-    url = new URL(path, host ? `${protocol}://${host}` : FALLBACK_ORIGIN);
-  } catch {
-    url = new URL(path, FALLBACK_ORIGIN);
+  const url =
+    (host && URL.parse(path, `${protocol}://${host}`)) ||
+    URL.parse(path, FALLBACK_ORIGIN);
+
+  if (!url) {
+    return null;
   }
 
-  const requestHeaders = new Headers();
+  try {
+    const requestHeaders = new Headers();
 
-  for (const [name, value] of Object.entries(headers)) {
-    if (value !== undefined) {
-      // Node splits a repeated header into an array; a cookie header's parts join with "; ".
-      requestHeaders.set(
-        name,
-        Array.isArray(value)
-          ? value.join(name === "cookie" ? "; " : ", ")
-          : value
-      );
+    for (const [name, value] of Object.entries(headers)) {
+      if (value !== undefined) {
+        // Node splits a repeated header into an array; a cookie header's parts join with "; ".
+        requestHeaders.set(
+          name,
+          Array.isArray(value)
+            ? value.join(name === "cookie" ? "; " : ", ")
+            : value
+        );
+      }
     }
-  }
 
-  try {
     return new Request(url, { method, headers: requestHeaders });
   } catch {
     return null;

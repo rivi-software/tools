@@ -118,7 +118,7 @@ describe(onRequestError, () => {
     ]);
   });
 
-  it("still reports the error without a Host header, or with a method a Request cannot have", () => {
+  it("still reports the error without a Host header, or without the request when none can be made of it", () => {
     record();
     onRequestError(
       new Error("no host"),
@@ -134,11 +134,27 @@ describe(onRequestError, () => {
       },
       { ...appRouterRender, routePath: "/api/ping", routeType: "route" }
     );
+    onRequestError(
+      new Error("odd path"),
+      { path: "//[", method: "GET", headers: { host: "app.example.com" } },
+      { ...appRouterRender, routePath: "/", routeType: "render" }
+    );
+    onRequestError(
+      new Error("odd header"),
+      {
+        path: "/api/ping",
+        method: "GET",
+        headers: { host: "app.example.com", "bad header": "x" },
+      },
+      { ...appRouterRender, routePath: "/api/ping", routeType: "route" }
+    );
     expect(sent.map(({ properties }) => properties)).toStrictEqual([
       expect.objectContaining({
         $current_url: "http://localhost/api/ping",
         request_method: "GET",
       }),
+      expect.not.objectContaining({ request_method: expect.anything() }),
+      expect.not.objectContaining({ request_method: expect.anything() }),
       expect.not.objectContaining({ request_method: expect.anything() }),
     ]);
   });

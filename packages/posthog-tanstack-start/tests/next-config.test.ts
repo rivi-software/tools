@@ -3,31 +3,28 @@ import type { NextConfig } from "next";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { withPostHogSourcemaps } from "../src/next-config.js";
-import type { NextConfigFunction } from "../src/next-config.js";
+import type {
+  NextConfigContext,
+  NextConfigFunction,
+} from "../src/next-config.js";
 
 type PostHogNextOptions = Parameters<typeof withPostHogConfig>[1];
 
-/** What each `withPostHogConfig` call got: the PostHog options, and the config Next.js would load through it. */
+/** The PostHog options each `withPostHogConfig` call got. */
 // SAFETY: the stand-in below pushes the arguments it was called with, and nothing else writes here.
-const created = vi.hoisted(
-  () =>
-    [] as {
-      options: PostHogNextOptions;
-      config: (phase: string) => Promise<NextConfig>;
-    }[]
-);
+const created = vi.hoisted(() => [] as { options: PostHogNextOptions }[]);
 
 // oxlint-disable-next-line anti-slop/no-module-mocking -- the helper's only seam is the module it imports: `withPostHogSourcemaps` takes no injection point and the real one would upload
 vi.mock(import("@posthog/nextjs-config"), () => ({
   withPostHogConfig: (userConfig, options) => {
-    const config = async (phase: string) =>
+    const config = async (phase: string, context: NextConfigContext) =>
       // SAFETY: `withPostHogSourcemaps` always hands over an async function config.
-      await (userConfig as NextConfigFunction)(phase, { defaultConfig: {} });
+      await (userConfig as NextConfigFunction)(phase, context);
 
-    created.push({ options, config });
+    created.push({ options });
 
-    return async (phase) => ({
-      ...(await config(phase)),
+    return async (phase, context) => ({
+      ...(await config(phase, context)),
       productionBrowserSourceMaps: true,
     });
   },
@@ -35,12 +32,15 @@ vi.mock(import("@posthog/nextjs-config"), () => ({
 
 const nextConfig: NextConfig = { reactStrictMode: true };
 
+// What Next.js passes a config function, which has to reach the app's own.
+const defaultConfig: NextConfig = { distDir: ".next" };
+
 const load = async (config: ReturnType<typeof withPostHogSourcemaps>) => {
   expect(config).toBeTypeOf("function");
 
   // SAFETY: checked just above; a build that uploads always gets a config function.
   return await (config as NextConfigFunction)("phase-production-build", {
-    defaultConfig: {},
+    defaultConfig,
   });
 };
 
@@ -121,7 +121,7 @@ describe(withPostHogSourcemaps, () => {
       productionBrowserSourceMaps: true,
     });
     expect(appConfig).toHaveBeenCalledWith("phase-production-build", {
-      defaultConfig: {},
+      defaultConfig,
     });
   });
 });

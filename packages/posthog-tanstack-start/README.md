@@ -138,7 +138,7 @@ With [`@rivi-software/deploy-watch`](https://github.com/rivi-software/tools/tree
 
 ## Next.js
 
-`./server` and `./browser` work in a Next.js app on Workers as they are. Two entry points stand in for what is TanStack Start's: `./next-config` for the source map upload, which Turbopack cannot take as a Vite plugin, and `./next` for the middlewares and `getPostHogBrowserConfig`. It needs Next.js 16 and its Turbopack build (the default).
+`./server` and `./browser` work in a Next.js app on Workers as they are. Two entry points take the place of `./vite` and `./start`: `./next-config` uploads the source maps, which Turbopack cannot do with a Vite plugin, and `./next` has `onRequestError` in place of the Start middlewares and `posthogBrowserConfig` in place of `getPostHogBrowserConfig`. It needs Next.js 16 and its Turbopack build (the default).
 
 ```bash
 npm install @rivi-software/posthog-tanstack-start posthog-node posthog-js
