@@ -64,8 +64,10 @@ export {
 export {
   ASSET_PATH_PREFIX,
   PREVIOUS_ASSETS_BINDING,
+  assetPathPrefix,
   isAssetRequest,
   servePreviousAsset,
+  type AssetRequestOptions,
   type PreviousAssetMetadata,
   type PreviousAssetStore,
 } from "./previous-assets.js";
@@ -75,6 +77,7 @@ export {
   planRetention,
   previousAssetsTarget,
   readBuildFiles,
+  recordKey,
   retainBuildAssets,
   type AssetDeployConfig,
   type AssetRecord,

@@ -7,9 +7,11 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { KvEntry } from "../src/cloudflare-api.js";
 import {
   RECORD_KEY,
+  parseRetainAssetsArgs,
   planRetention,
   previousAssetsTarget,
   readBuildFiles,
+  recordKey,
   retainBuildAssets,
 } from "../src/retain-assets.js";
 import type { AssetRecord } from "../src/retain-assets.js";
@@ -210,6 +212,21 @@ describe("a build directory and its store", () => {
         readBuildFiles(path.join(directory, "missing"))
       ).rejects.toThrow(/No build files/u);
     });
+
+    it("reads a Next.js build's files under another asset path", async () => {
+      await writeBuild({
+        "_next/static/chunks/main-1.js": "m",
+        "_next/static/chunks/main-1.js.map": "{}",
+        "_next/static/build-1/_buildManifest.js": "b",
+        "assets/index-1.js": "a",
+      });
+      await expect(
+        readBuildFiles(directory, "/_next/static/")
+      ).resolves.toStrictEqual([
+        "_next/static/build-1/_buildManifest.js",
+        "_next/static/chunks/main-1.js",
+      ]);
+    });
   });
 
   describe(retainBuildAssets, () => {
@@ -272,6 +289,75 @@ describe("a build directory and its store", () => {
       ]);
     });
 
+    it("under another asset path, keeps to its own keys and record", async () => {
+      await writeBuild({ "_next/static/chunks/b.js": "b" });
+
+      const viteRecord = JSON.stringify({
+        build: "v",
+        at: at(0),
+        files: { "assets/old.js": at(0) },
+      });
+
+      const store = fakeStore({
+        [RECORD_KEY]: viteRecord,
+        "assets/old.js": "o",
+        "record:_next/static/": JSON.stringify({
+          build: "a",
+          at: at(0),
+          files: {
+            "_next/static/chunks/a.js": null,
+            "_next/static/chunks/gone.js": at(0),
+          },
+        }),
+        "_next/static/chunks/a.js": "a",
+        "_next/static/chunks/gone.js": "g",
+      });
+
+      await retainBuildAssets({
+        ...store,
+        namespaceId: "ns",
+        clientDir: directory,
+        build: "b",
+        prefix: "/_next/static/",
+        now: day(8),
+      });
+
+      expect(store.writes[0]?.map((entry) => entry.key)).toStrictEqual([
+        "_next/static/chunks/b.js",
+      ]);
+      expect(store.deletes).toStrictEqual([["_next/static/chunks/gone.js"]]);
+      expect(store.writes.at(-1)?.map((entry) => entry.key)).toStrictEqual([
+        "record:_next/static/",
+      ]);
+      expect(
+        JSON.parse(store.values.get("record:_next/static/") ?? "").files
+      ).toStrictEqual({
+        "_next/static/chunks/a.js": at(8),
+        "_next/static/chunks/b.js": null,
+      });
+      // The default asset path's files and record are untouched.
+      expect([
+        store.values.get(RECORD_KEY),
+        store.values.get("assets/old.js"),
+      ]).toStrictEqual([viteRecord, "o"]);
+    });
+
+    it("refuses an asset path at the root before it touches the store", async () => {
+      await writeBuild({ "b.js": "b" });
+      const store = fakeStore({ [RECORD_KEY]: "{}" });
+      await expect(
+        retainBuildAssets({
+          ...store,
+          namespaceId: "ns",
+          clientDir: directory,
+          build: "b",
+          prefix: "/",
+        })
+      ).rejects.toThrow(/not a URL path/u);
+      expect(store.writes).toStrictEqual([]);
+      expect(store.deletes).toStrictEqual([]);
+    });
+
     it("refuses a record it cannot read rather than treating the store as empty", async () => {
       await writeBuild({ "assets/b.js": "b" });
       const store = fakeStore({ [RECORD_KEY]: '{"files":[]}' });
@@ -312,5 +398,45 @@ describe(previousAssetsTarget, () => {
         "/app/dist/server/wrangler.json"
       )
     ).toThrow(/binds no PREVIOUS_ASSETS/u);
+  });
+});
+
+describe(recordKey, () => {
+  it("keeps `record` for /assets/ and gives another asset path a record of its own", () => {
+    expect(recordKey()).toBe(RECORD_KEY);
+    expect(recordKey("/assets/")).toBe(RECORD_KEY);
+    expect(recordKey("/_next/static/")).toBe("record:_next/static/");
+  });
+});
+
+describe(parseRetainAssetsArgs, () => {
+  it("takes --config, and --prefix when given, in either order", () => {
+    expect(parseRetainAssetsArgs(["--config", "w.json"])).toStrictEqual({
+      configPath: "w.json",
+      prefix: undefined,
+    });
+    expect(
+      parseRetainAssetsArgs([
+        "--prefix",
+        "/_next/static/",
+        "--config",
+        "w.json",
+      ])
+    ).toStrictEqual({ configPath: "w.json", prefix: "/_next/static/" });
+  });
+
+  it("refuses a missing config, an unknown or repeated flag, or a flag without a value", () => {
+    for (const args of [
+      [],
+      ["--prefix", "/_next/static/"],
+      ["--config"],
+      ["--config", "--prefix"],
+      ["--config", "w.json", "--prefix"],
+      ["--config", "w.json", "--config", "x.json"],
+      ["--config", "w.json", "--base", "/"],
+      ["w.json"],
+    ]) {
+      expect(() => parseRetainAssetsArgs(args)).toThrow(/Usage/u);
+    }
   });
 });

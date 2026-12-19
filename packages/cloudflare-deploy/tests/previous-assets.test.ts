@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import { isAssetRequest, servePreviousAsset } from "../src/previous-assets.js";
+import {
+  assetPathPrefix,
+  isAssetRequest,
+  servePreviousAsset,
+} from "../src/previous-assets.js";
 import type { PreviousAssetStore } from "../src/previous-assets.js";
 
 const store = (
@@ -50,6 +54,52 @@ describe(isAssetRequest, () => {
       isAssetRequest(new Request("https://x.test/api/media/assets/1"))
     ).toBeFalsy();
   });
+
+  it("reads under another asset path when one is named, and only there", () => {
+    const next = { prefix: "/_next/static/" };
+
+    expect(
+      isAssetRequest(
+        new Request("https://x.test/_next/static/chunks/main-1.js"),
+        next
+      )
+    ).toBeTruthy();
+    expect(
+      isAssetRequest(new Request("https://x.test/assets/index-1.js"), next)
+    ).toBeFalsy();
+    expect(
+      isAssetRequest(new Request("https://x.test/_next/image?url=a"), next)
+    ).toBeFalsy();
+    expect(
+      isAssetRequest(
+        new Request("https://x.test/_next/static/chunks/main-1.js")
+      )
+    ).toBeFalsy();
+  });
+
+  it("takes the request's parsed URL in either form", () => {
+    const request = new Request("https://x.test/_next/static/a.js");
+
+    expect(
+      isAssetRequest(request, {
+        url: new URL("https://x.test/assets/a.js"),
+      })
+    ).toBeTruthy();
+    expect(
+      isAssetRequest(request, new URL("https://x.test/assets/a.js"))
+    ).toBeTruthy();
+  });
+});
+
+describe(assetPathPrefix, () => {
+  it("takes a path below the root that starts and ends with a slash", () => {
+    expect(assetPathPrefix()).toBe("/assets/");
+    expect(assetPathPrefix("/_next/static/")).toBe("/_next/static/");
+
+    for (const prefix of ["/", "", "_next/static/", "/_next/static"]) {
+      expect(() => assetPathPrefix(prefix)).toThrow(/not a URL path/u);
+    }
+  });
 });
 
 describe(servePreviousAsset, () => {
@@ -75,6 +125,25 @@ describe(servePreviousAsset, () => {
       "public, max-age=31536000, immutable"
     );
     await expect(response.text()).resolves.toBe("export {}");
+  });
+
+  it("serves a Next.js build's file by its path under /_next/static/", async () => {
+    const { kv, reads } = store({
+      "_next/static/chunks/app/[locale]/page-1.js": {
+        bytes: "export {}",
+        contentType: "text/javascript; charset=utf-8",
+      },
+    });
+
+    const response = await servePreviousAsset(
+      new Request(
+        "https://x.test/_next/static/chunks/app/%5Blocale%5D/page-1.js"
+      ),
+      kv
+    );
+
+    expect(reads).toStrictEqual(["_next/static/chunks/app/[locale]/page-1.js"]);
+    expect(response.status).toBe(200);
   });
 
   it("answers a HEAD of a stored file without a body", async () => {

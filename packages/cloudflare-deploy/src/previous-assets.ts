@@ -3,7 +3,7 @@
  * build's files, so after a deploy a tab still running the previous build cannot load a lazily
  * imported chunk of it. Each deploy therefore copies its build's hashed client files into a KV
  * namespace first (`retainBuildAssets`, ./retain-assets.ts), and the Worker answers a request
- * under `/assets/` from that store.
+ * under the asset path (`/assets/` for Vite, `/_next/static/` for Next.js) from that store.
  *
  * Workers Assets serves the current build's files before the Worker runs (no
  * `run_worker_first`), so only a file the current build lacks reaches this code. It uses only web
@@ -13,8 +13,26 @@
 /** The binding of the store in each app's Worker config. */
 export const PREVIOUS_ASSETS_BINDING = "PREVIOUS_ASSETS";
 
-/** Where Vite writes a build's hashed client files (`build.assetsDir`), as a URL path. */
+/**
+ * Where Vite writes a build's hashed client files (`build.assetsDir`), as a URL path: the asset
+ * path unless another is named.
+ */
 export const ASSET_PATH_PREFIX = "/assets/";
+
+/**
+ * The asset path as given, once it is checked: a URL path that starts and ends with `/` and is not
+ * the root, such as `/_next/static/`. The root would put every key in the store, the record
+ * included, in reach of a deploy's pruning.
+ */
+export const assetPathPrefix = (prefix: string = ASSET_PATH_PREFIX) => {
+  if (prefix.length < 3 || !prefix.startsWith("/") || !prefix.endsWith("/")) {
+    throw new Error(
+      `The asset path ${JSON.stringify(prefix)} is not a URL path below the root that starts and ends with /, such as /_next/static/`
+    );
+  }
+
+  return prefix;
+};
 
 /** What the deploy stores beside each file's bytes. */
 export interface PreviousAssetMetadata {
@@ -44,13 +62,33 @@ const notFound = () =>
     },
   });
 
-/** Whether the request reads a build file, which only the store may still hold. */
-export const isAssetRequest = (request: Request, url = new URL(request.url)) =>
-  (request.method === "GET" || request.method === "HEAD") &&
-  url.pathname.startsWith(ASSET_PATH_PREFIX);
+/** Where `isAssetRequest` looks: the asset path, and the request's URL when it is parsed already. */
+export interface AssetRequestOptions {
+  /** The asset path, such as `/_next/static/` for Next.js; `/assets/` by default. */
+  prefix?: string;
+  url?: URL;
+}
 
 /**
- * The answer to a request under `/assets/` that reached the Worker: the file of an earlier build
+ * Whether the request reads a build file under the asset path (`/assets/` unless `prefix` names
+ * another, such as `/_next/static/`), which only the store may still hold. The second argument is
+ * the request's parsed URL or the options.
+ */
+export const isAssetRequest = (
+  request: Request,
+  options: URL | AssetRequestOptions = {}
+) => {
+  const { url = new URL(request.url), prefix } =
+    options instanceof URL ? { url: options } : options;
+
+  return (
+    (request.method === "GET" || request.method === "HEAD") &&
+    url.pathname.startsWith(assetPathPrefix(prefix))
+  );
+};
+
+/**
+ * The answer to a request under the asset path that reached the Worker: the file of an earlier build
  * when the store holds it, else a 404. A build file's name carries its content hash, so a stored
  * file never changes and is cached for a year. Without a store (local development, Previews)
  * every such request is a 404.

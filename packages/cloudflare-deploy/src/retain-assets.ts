@@ -8,6 +8,7 @@ import {
   ASSET_PATH_PREFIX,
   PREVIOUS_ASSETS_BINDING,
   assetKey,
+  assetPathPrefix,
 } from "./previous-assets.js";
 import type { PreviousAssetMetadata } from "./previous-assets.js";
 
@@ -26,6 +27,16 @@ export const RETAIN_DAYS = 7;
  * or `null` while the live build has it.
  */
 export const RECORD_KEY = "record";
+
+/**
+ * The key of the record for the files under an asset path: `record` for `/assets/`, and
+ * `record:<path without the leading slash>` for another (`record:_next/static/`), so builds that
+ * keep different asset paths in one store never rewrite each other's record.
+ */
+export const recordKey = (prefix: string = ASSET_PATH_PREFIX) =>
+  assetPathPrefix(prefix) === ASSET_PATH_PREFIX
+    ? RECORD_KEY
+    : `${RECORD_KEY}:${assetKey(prefix)}`;
 
 export interface AssetRecord {
   /** The build the last deploy put live, for a person reading the store. */
@@ -117,7 +128,7 @@ export const parseAssetRecord = (text: string): AssetRecord => {
   const value: unknown = JSON.parse(text);
 
   if (!isAssetRecord(value)) {
-    throw new Error(`The store's ${RECORD_KEY} is not an asset record`);
+    throw new Error("The store's record is not an asset record");
   }
 
   return value;
@@ -154,11 +165,15 @@ export const contentTypeOf = (key: string) =>
   "application/octet-stream";
 
 /**
- * The store keys of a build's files: everything under `<clientDir>/assets/` except source maps,
- * which are never served.
+ * The store keys of a build's files: everything under the asset path in the build directory
+ * (`<clientDir>/assets/`, or `<clientDir>/_next/static/` for the prefix `/_next/static/`) except
+ * source maps, which are never served.
  */
-export const readBuildFiles = async (clientDir: string) => {
-  const root = path.join(clientDir, ASSET_PATH_PREFIX);
+export const readBuildFiles = async (
+  clientDir: string,
+  prefix: string = ASSET_PATH_PREFIX
+) => {
+  const root = path.join(clientDir, assetPathPrefix(prefix));
 
   const entries = await readdir(root, {
     recursive: true,
@@ -221,6 +236,43 @@ export const previousAssetsTarget = (
   };
 };
 
+const USAGE =
+  "Usage: cloudflare-retain-assets --config <path to the deploy's wrangler.json> [--prefix <asset path, /assets/ by default>]";
+
+const FLAGS = new Set(["--config", "--prefix"]);
+
+/**
+ * The arguments of `cloudflare-retain-assets`: `--config <path>`, and `--prefix <asset path>` when
+ * given, each once as `--flag value` in any order. Anything else is a usage error.
+ */
+export const parseRetainAssetsArgs = (args: string[]) => {
+  const values = new Map<string, string>();
+
+  for (let index = 0; index < args.length; index += 2) {
+    const [flag, value] = [args[index], args[index + 1]];
+
+    if (
+      !flag ||
+      !FLAGS.has(flag) ||
+      values.has(flag) ||
+      !value ||
+      value.startsWith("--")
+    ) {
+      throw new Error(USAGE);
+    }
+
+    values.set(flag, value);
+  }
+
+  const configPath = values.get("--config");
+
+  if (!configPath) {
+    throw new Error(USAGE);
+  }
+
+  return { configPath, prefix: values.get("--prefix") };
+};
+
 // The bulk API takes 10,000 pairs and 100 MB a request; Wrangler sends 1,000.
 const BATCH_KEYS = 1000;
 const BATCH_BYTES = 50_000_000;
@@ -236,16 +288,23 @@ export const retainBuildAssets = async (input: {
   clientDir: string;
   /** A label for the build, such as its commit. */
   build: string;
+  /**
+   * The URL path of the build's hashed files, such as `/_next/static/` for Next.js; `/assets/`
+   * by default. The deploy uploads, lists and removes only keys under it, in a record of its own.
+   */
+  prefix?: string;
   now?: Date;
   retainDays?: number;
   log?: (line: string) => void;
 }): Promise<RetentionPlan> => {
   const { kv } = input.api;
+  const prefix = assetPathPrefix(input.prefix);
+  const record = recordKey(prefix);
 
   const [files, recordText, stored] = await Promise.all([
-    readBuildFiles(input.clientDir),
-    kv.getText(input.namespaceId, RECORD_KEY),
-    kv.listKeys(input.namespaceId, { prefix: assetKey(ASSET_PATH_PREFIX) }),
+    readBuildFiles(input.clientDir, prefix),
+    kv.getText(input.namespaceId, record),
+    kv.listKeys(input.namespaceId, { prefix: assetKey(prefix) }),
   ]);
 
   const plan = planRetention({
@@ -293,7 +352,7 @@ export const retainBuildAssets = async (input: {
   }
 
   await kv.putMany(input.namespaceId, [
-    { key: RECORD_KEY, value: JSON.stringify(plan.record) },
+    { key: record, value: JSON.stringify(plan.record) },
   ]);
 
   const kept = Object.values(plan.record.files).filter(

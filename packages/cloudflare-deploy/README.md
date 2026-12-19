@@ -130,20 +130,22 @@ const database =
 
 A Worker version serves only its own build's static files, and Cloudflare keeps no older ones; version affinity covers gradual deployments only. A tab opened before a deploy keeps running the previous build, and every chunk it loads lazily after the deploy is a 404.
 
-This package keeps every build's hashed `/assets/*` files in a KV namespace of the app's own, bound as `PREVIOUS_ASSETS`. Each file stays for `RETAIN_DAYS` (7) after the deploy that replaced it. [`@rivi-software/deploy-watch`](https://github.com/rivi-software/tools/tree/main/packages/deploy-watch#readme) moves such tabs onto the new build at a safe moment; this package keeps them working until then.
+This package keeps every build's hashed files in a KV namespace of the app's own, bound as `PREVIOUS_ASSETS`: those under `/assets/`, where Vite writes them, or under the asset path you name, such as `/_next/static/` for [Next.js](#nextjs-with-opennext). Each file stays for `RETAIN_DAYS` (7) after the deploy that replaced it. [`@rivi-software/deploy-watch`](https://github.com/rivi-software/tools/tree/main/packages/deploy-watch#readme) moves such tabs onto the new build at a safe moment; this package keeps them working until then.
 
 ### Before each deploy
 
-`cloudflare-retain-assets --config <wrangler.json>` reads the config Wrangler is about to deploy, such as the `wrangler.json` the Cloudflare Vite plugin writes beside the Worker's build. The config needs `assets.directory` and the `PREVIOUS_ASSETS` namespace bound by id. The command:
-1. uploads the build's files under `assets/` that the store lacks, never source maps, base64 in bulk with their content type as metadata
+`cloudflare-retain-assets --config <wrangler.json> [--prefix <asset path>]` reads the config Wrangler is about to deploy, such as the `wrangler.json` the Cloudflare Vite plugin writes beside the Worker's build. The config is JSON, and needs `assets.directory` and the `PREVIOUS_ASSETS` namespace bound by id. `--prefix` names the asset path, a URL path that starts and ends with `/`; it is `/assets/` when left out. The command:
+1. uploads the build's files under the asset path (`<assets.directory>/assets/` by default) that the store lacks, never source maps, base64 in bulk with their content type as metadata
 2. deletes the files no tab needs any more
 3. writes the store's `record` last
+
+It lists, uploads and deletes only keys under the asset path, each the file's URL path without the leading slash (`_next/static/chunks/main-abc.js`). The record of `/assets/` is `record`; another asset path has one of its own, `record:<path without the leading slash>` (`record:_next/static/`), so a store never mixes two asset paths' files.
 
 The record lists every stored file with the time the first deploy without it went live (`null` while it is live). A file the record does not know counts from the current deploy, so a lost record or a run that stopped halfway removes nothing early, and a rerun changes nothing.
 
 The account comes from the config's `account_id`, else `CLOUDFLARE_ACCOUNT_ID`. The token comes from `CLOUDFLARE_API_TOKEN`, else `wrangler login`, and needs **Workers KV Storage: Edit**. Each request is sent up to five times, over about 15 s, while Cloudflare answers a passing `internal error`. The build is labelled with `GITHUB_SHA`, else `WORKERS_CI_COMMIT_SHA`, else `local`. It prints one line: how many files the build has, how many were new, how many it kept from earlier builds and how many it removed.
 
-From code, call `retainBuildAssets({ api, namespaceId, clientDir, build })`; `planRetention` is the pure decision behind it.
+From code, call `retainBuildAssets({ api, namespaceId, clientDir, build, prefix? })`; `planRetention` is the pure decision behind it.
 
 ```bash
 vite build
@@ -153,9 +155,9 @@ wrangler deploy --config dist/server/wrangler.json
 
 ### In the Worker
 
-Workers Assets serves the live build's files before the Worker runs, as long as `run_worker_first` leaves `/assets/*` out. So a request under `/assets/` that reaches the Worker asks for a file the live build lacks.
+Workers Assets serves the live build's files before the Worker runs, as long as `run_worker_first` leaves the asset path out. So a request under the asset path that reaches the Worker asks for a file the live build lacks.
 
-`isAssetRequest` picks those requests (`GET` and `HEAD`). `servePreviousAsset(request, env.PREVIOUS_ASSETS)` answers from the store, cached as immutable for a year, or with a `404` that nothing caches. Without the binding (local development, previews) every such request is a `404`.
+`isAssetRequest(request, { prefix? })` picks those requests (`GET` and `HEAD`), under `/assets/` unless `prefix` names another path. `servePreviousAsset(request, env.PREVIOUS_ASSETS)` answers from the store, cached as immutable for a year, or with a `404` that nothing caches. Without the binding (local development, previews) every such request is a `404`.
 
 ```jsonc
 // wrangler.jsonc
@@ -176,7 +178,48 @@ export default {
 } satisfies ExportedHandler<Env>;
 ```
 
-The first deploy after the store exists keeps only its own build, so it cannot protect tabs on the build before it. To inspect a store, run `wrangler kv key get record --namespace-id <id> --remote`.
+The first deploy after the store exists keeps only its own build, so it cannot protect tabs on the build before it. To inspect a store, run `wrangler kv key get record --namespace-id <id> --remote` (`record:_next/static/` for that asset path).
+
+### Next.js with OpenNext
+
+A Next.js app built by [OpenNext](https://opennext.js.org/cloudflare) serves its hashed files under `/_next/static/`, and `opennextjs-cloudflare build` writes them to `.open-next/assets/_next/static/`. Name that asset path in both halves. The deploy reads the same config Wrangler deploys, here a `wrangler.json` at the app's root:
+
+```jsonc
+// wrangler.json (the command reads plain JSON)
+{
+  "main": "worker.ts",
+  "assets": { "directory": ".open-next/assets", "binding": "ASSETS" },
+  "kv_namespaces": [{ "binding": "PREVIOUS_ASSETS", "id": "<namespace id>" }],
+}
+```
+
+```bash
+opennextjs-cloudflare build
+cloudflare-retain-assets --config wrangler.json --prefix /_next/static/
+wrangler deploy --config wrangler.json
+```
+
+A deploy that copies `.open-next/assets` to `dist/client` and writes its config to `dist/server/wrangler.json` with `assets.directory` `../client` runs the command on that config instead, with the same `--prefix`.
+
+The Worker wraps the one OpenNext writes, as in OpenNext's [custom worker](https://opennext.js.org/cloudflare/howtos/custom-worker) guide:
+
+```ts
+// worker.ts
+import { isAssetRequest, servePreviousAsset } from "@rivi-software/cloudflare-deploy/previous-assets";
+// @ts-ignore `.open-next/worker.js` is generated at build time
+import openNext from "./.open-next/worker.js";
+
+export default {
+  async fetch(request, env, ctx) {
+    if (isAssetRequest(request, { prefix: "/_next/static/" })) {
+      return servePreviousAsset(request, env.PREVIOUS_ASSETS);
+    }
+    return openNext.fetch(request, env, ctx);
+  },
+} satisfies ExportedHandler<Env>;
+```
+
+`servePreviousAsset` needs no prefix: it reads the key of the request's own path.
 
 ## Testing
 
@@ -267,8 +310,8 @@ const env = { FLAGS: kv as unknown as KVNamespace };
 
 ## Limits
 
-- **`/assets/` at the root.** Skew protection covers the files Vite writes under its default `build.assetsDir` (`assets`) and serves at `/assets/…`, under the default `base`. With another `assetsDir`, the command finds no `assets/` directory and fails (`No build files in …`); under another `base`, the Worker's requests for old files are not under `/assets/`, so `isAssetRequest` passes them by.
-- **One store per app.** A deploy treats every stored file its build lacks as replaced, so two apps that share a namespace remove each other's files early.
+- **One asset path, the same in both halves.** By default skew protection covers the files Vite writes under its default `build.assetsDir` (`assets`) and serves at `/assets/…`, under the default `base`. For another path, such as another `assetsDir` or `base`, or Next.js's `/_next/static/`, give the same path to `--prefix` and to `isAssetRequest`. The path is where the files sit under `assets.directory` and the URL path they are served at, so the two must match. A path the build lacks fails the command (`No build files in …`); a Worker that checks another path than the deploy passes the old files' requests by. The root, `/`, is refused.
+- **One store per app, or one asset path per app.** A deploy treats every stored file under its asset path that its build lacks as replaced, so two apps that share a namespace and an asset path remove each other's files early. Under different asset paths they keep to their own keys and records.
 - **File size.** KV takes a value of at most 25 MiB, so a larger build file fails the upload, and with it the command.
 
 ## Exports
@@ -286,7 +329,7 @@ From `@rivi-software/cloudflare-deploy` (Node):
 | `binPath(name, from?)`, `wranglerCommand(args, from?)`, `nodeScript(script, args?)` | The arguments that run a project's binary, its Wrangler, or a TypeScript file through `tsx` |
 | `cloudflareApiToken(env?)` | `CLOUDFLARE_API_TOKEN`, else the token `wrangler login` holds |
 | `sleep(ms)`, `fileExists(path)` | A pause; whether a regular file exists |
-| `RETAIN_DAYS`, `retainBuildAssets(input)`, `planRetention(input)`, `readBuildFiles(clientDir)`, `previousAssetsTarget(config, configPath, env?)` | The deploy half of [skew protection](#skew-protection) |
+| `RETAIN_DAYS`, `retainBuildAssets(input)`, `planRetention(input)`, `readBuildFiles(clientDir, prefix?)`, `recordKey(prefix?)`, `previousAssetsTarget(config, configPath, env?)` | The deploy half of [skew protection](#skew-protection) |
 | Everything from `/cloudflare-api`, and from `/previous-assets` all but `assetKey` | |
 | Types | `Env`, `BindingsConfig`, `DeployedBindingsOptions`, `SecretsFileOptions`, `HealthCheckOptions`, `RunOptions`, `RunResult`, `AssetDeployConfig`, `AssetRecord`, `RetentionPlan` |
 
@@ -303,11 +346,12 @@ From `@rivi-software/cloudflare-deploy/previous-assets` (Workers):
 
 | Export | What |
 | --- | --- |
-| `isAssetRequest(request)` | Whether a request is a `GET` or `HEAD` under `/assets/` |
+| `isAssetRequest(request, options?)` | Whether a request is a `GET` or `HEAD` under the asset path; options `prefix` (`/assets/` by default) and `url` (the parsed URL, which may also be passed in place of the options) |
+| `assetPathPrefix(prefix?)` | The asset path once checked: a path below the root that starts and ends with `/`, else an error |
 | `servePreviousAsset(request, store)` | The stored file, or a `404` |
 | `assetKey(pathname)` | A file's key in the store: its path without the leading slash |
 | `PREVIOUS_ASSETS_BINDING`, `ASSET_PATH_PREFIX` | `PREVIOUS_ASSETS` and `/assets/` |
-| Types | `PreviousAssetStore`, the part of a KV binding it reads; `PreviousAssetMetadata` |
+| Types | `PreviousAssetStore`, the part of a KV binding it reads; `PreviousAssetMetadata`; `AssetRequestOptions` |
 
 From `@rivi-software/cloudflare-deploy/testing` (Node and Workers, in tests):
 
