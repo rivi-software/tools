@@ -35,6 +35,13 @@ const ID = "0123456789abcdef0123456789abcdef01234567";
  * watch in `instrumentation-client.js`.
  */
 const APP = {
+  // A package of its own: inside this package's directory, an import of the package's name would
+  // otherwise resolve to this package itself, not to the copy in the app's node_modules.
+  "package.json": JSON.stringify({
+    name: "next-app",
+    private: true,
+    type: "module",
+  }),
   "next.config.mjs": [
     'import { withDeployWatch } from "@rivi-software/deploy-watch/next";',
     "export default withDeployWatch({});",
