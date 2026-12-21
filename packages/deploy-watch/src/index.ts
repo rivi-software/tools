@@ -9,10 +9,12 @@
  *   back online (at most once a minute, unless the last read got no answer and the browser is
  *   back online), every ten minutes while it is visible, and at once when a chunk fails to load.
  * - Once a newer build is live, the next move to another page loads the whole page
- *   (`followNewBuild`), after the app's unsaved-work guards have run; a notice can offer the
- *   reload (`useNewBuildNotice` in `./react`), and once dismissed waits for a later build; and an
- *   error screen that caught a missing chunk reloads onto the new build instead of showing
- *   (`recoverFromChunkError`), once the tab has stored the loop guard that stops a reload loop.
+ *   (`followNewBuild`; for Next.js's App Router, which has no event before it moves,
+ *   `followNewBuildOnLinks` and `followNewBuildOnTransition`), after the app's unsaved-work guards
+ *   have run; a notice can offer the reload (`useNewBuildNotice` in `./react`), and once dismissed
+ *   waits for a later build; and an error screen that caught a missing chunk reloads onto the new
+ *   build instead of showing (`recoverFromChunkError`), once the tab has stored the loop guard that
+ *   stops a reload loop.
  * - `/build.json` also carries the browser code's fingerprint and each named module's. A deploy
  *   that leaves the page's browser code as it was is not new to the tab, and a notice for a
  *   module waits until a deploy changes that module (`isModuleChanged`).
@@ -34,6 +36,7 @@ import { ownBuildFilePath } from "./own-build-file.js";
 declare const __DEPLOY_WATCH_BUILD_ID__: string | undefined;
 declare const __DEPLOY_WATCH_BUILD_FILE__: string | undefined;
 declare const __DEPLOY_WATCH_ASSETS_DIR__: string | undefined;
+declare const __DEPLOY_WATCH_BASE_PATH__: string | undefined;
 
 /** The `<meta>` the server writes the page's build id into. */
 export const BUILD_META_NAME = "deploy-watch-build";
@@ -108,8 +111,17 @@ export interface DeployWatchDeps {
   now: () => number;
   /** The tab's session storage; null where the browser refuses it. */
   storage: SessionStore | null;
-  /** Loads `href` as a whole page, or this page again without one. */
-  load: (href?: string) => void;
+  /**
+   * Loads `href` as a whole page, or this page again without one. With `replace`, `href` takes the
+   * place of the current history entry.
+   */
+  load: (href?: string, options?: ReloadOptions) => void;
+}
+
+/** How a reload onto the live build treats the tab's history. */
+export interface ReloadOptions {
+  /** Whether the new page takes the place of the current history entry, as `router.replace` does. */
+  replace?: boolean;
 }
 
 /** The navigation event `followNewBuild` reads (TanStack Router's `onBeforeNavigate`). */
@@ -208,7 +220,15 @@ const chunkErrorMessages = [
   "error loading dynamically imported module",
   "Importing a module script failed",
   "Unable to preload CSS",
+  // Turbopack's runtime (Next.js), for a script or a stylesheet: "Failed to load chunk <url> from
+  // module <id>"; then webpack's, and its CSS extraction's: "Loading chunk <id> failed."
+  "Failed to load chunk ",
+  "Loading chunk ",
+  "Loading CSS chunk ",
 ];
+
+// The name Turbopack and webpack give the error of a chunk that did not load.
+const CHUNK_LOAD_ERROR = "ChunkLoadError";
 
 /** Whether `error` is a chunk of code or style that did not load. */
 // oxlint-disable-next-line anti-slop/no-unknown-parameters -- the value an error boundary caught, which no schema describes
@@ -217,9 +237,14 @@ export const isChunkLoadError = (error: unknown): boolean => {
     return true;
   }
 
-  const message = error instanceof Error ? error.message : "";
+  if (!(error instanceof Error)) {
+    return false;
+  }
 
-  return chunkErrorMessages.some((prefix) => message.startsWith(prefix));
+  return (
+    error.name === CHUNK_LOAD_ERROR ||
+    chunkErrorMessages.some((prefix) => error.message.startsWith(prefix))
+  );
 };
 
 export type DeployWatch = ReturnType<typeof createDeployWatch>;
@@ -438,9 +463,11 @@ export const createDeployWatch = ({
    */
   const startReload = ({
     href,
+    replace = false,
     guardOptional = false,
   }: {
     href?: string;
+    replace?: boolean;
     guardOptional?: boolean;
   } = {}): boolean => {
     if (reloading) {
@@ -452,7 +479,7 @@ export const createDeployWatch = ({
     }
 
     setReloading(true);
-    load(href);
+    load(href, { replace });
 
     return true;
   };
@@ -460,9 +487,10 @@ export const createDeployWatch = ({
   /**
    * Moves the tab onto the live build: `href` as a whole page, or this page again. For the
    * notice, which the user starts, and a move to another page; both happen without storage too.
+   * With `replace`, `href` takes the place of the current history entry, as `router.replace` does.
    */
-  const reload = (href?: string) => {
-    startReload({ href, guardOptional: true });
+  const reload = (href?: string, { replace = false }: ReloadOptions = {}) => {
+    startReload({ href, replace, guardOptional: true });
   };
 
   /**
@@ -752,8 +780,15 @@ export const startDeployWatch = ({ buildFile }: StartOptions = {}): void => {
       : undefined,
     now: Date.now,
     storage: sessionStore(),
-    load: (href) =>
-      href ? window.location.assign(href) : window.location.reload(),
+    load: (href, { replace = false } = {}) => {
+      if (!href) {
+        window.location.reload();
+      } else if (replace) {
+        window.location.replace(href);
+      } else {
+        window.location.assign(href);
+      }
+    },
   });
 
   watch = tab;
@@ -927,4 +962,189 @@ export const followNewBuild = (router: NavigationEvents): (() => void) => {
   return router.subscribe("onBeforeNavigate", (event) =>
     watch?.beforeNavigate(router, event)
   );
+};
+
+/** The base path the Next.js config (`./next`) gave the browser: Next's `basePath`, or empty. */
+const definedBasePath = (): string =>
+  // oxlint-disable-next-line anti-slop/no-runtime-typeof -- as above: only `typeof` may read a define the build left out
+  typeof __DEPLOY_WATCH_BASE_PATH__ === "string"
+    ? __DEPLOY_WATCH_BASE_PATH__
+    : "";
+
+/** The `target`s that open a link in the tab itself. */
+const SAME_TAB_TARGETS = new Set(["", "_self"]);
+
+/** The main (left) mouse button, as a click's `button` names it. */
+const MAIN_BUTTON = 0;
+
+/**
+ * Where a click on a link would take the tab, when the click is a plain one on a link to another
+ * page of the app in the same tab; null for anything else: a click another handler already
+ * handled, another button, one with a modifier key (a new tab or window, a download), a link with
+ * a `target` or `download`, one to another origin, and one within the page (its search or hash).
+ */
+export const linkDestination = (event: MouseEvent, here: URL): URL | null => {
+  if (
+    event.defaultPrevented ||
+    event.button !== MAIN_BUTTON ||
+    event.metaKey ||
+    event.ctrlKey ||
+    event.shiftKey ||
+    event.altKey ||
+    !(event.target instanceof Element)
+  ) {
+    return null;
+  }
+
+  // An `<a>` in HTML or SVG; one without `href` is no link.
+  const link = event.target.closest("a[href]");
+  const href = link?.getAttribute("href");
+
+  if (
+    !link ||
+    !href ||
+    !SAME_TAB_TARGETS.has(link.getAttribute("target") ?? "") ||
+    link.hasAttribute("download")
+  ) {
+    return null;
+  }
+
+  let destination: URL;
+
+  try {
+    destination = new URL(href, link.baseURI);
+  } catch {
+    return null;
+  }
+
+  return destination.origin === here.origin &&
+    destination.pathname !== here.pathname
+    ? destination
+    : null;
+};
+
+/** Loads a plain click's link as a whole page once a newer build is live (`followNewBuildOnLinks`). */
+const followClick = (event: MouseEvent) => {
+  if (!watch?.isNew()) {
+    return;
+  }
+
+  const destination = linkDestination(event, new URL(window.location.href));
+
+  if (!destination) {
+    return;
+  }
+
+  event.preventDefault();
+
+  // From here on, a call to `preventDefault` is the app's: a handler that handles the click
+  // itself. React's `preventDefault` calls the native event's.
+  let handled = false;
+  const prevent = event.preventDefault.bind(event);
+
+  Object.defineProperty(event, "preventDefault", {
+    configurable: true,
+    value: () => {
+      handled = true;
+      prevent();
+    },
+  });
+
+  // Once every handler of the click has run, whatever stopped its propagation.
+  window.setTimeout(() => {
+    if (!handled) {
+      watch?.reload(destination.href);
+    }
+  }, 0);
+};
+
+/**
+ * Makes the next plain click on a link to another page of the app load the whole page once a
+ * newer build is live, for a client router that has no event before it moves, such as Next.js's
+ * App Router. Call it once in the browser; it returns the function that stops it. It listens on
+ * `document` before anything else hears the click, and once a newer build is live:
+ *
+ * - it prevents the click's default, which a client router's link (Next.js's `<Link>`, React
+ *   Router's, TanStack Router's) takes as handled elsewhere, so the router stays where it is;
+ * - the app's own handlers still run, and one that prevents the default too (to handle the click
+ *   itself) keeps the tab where it is;
+ * - otherwise the tab loads the link's address as a whole page once the click is over, after
+ *   writing the loop guard, with the page's own unsaved-work prompt (`beforeunload`) asking first.
+ *
+ * A click with a modifier key, on a link with a `target` or `download`, to another origin or
+ * within the page stays as it is, and so does every click while no newer build is live. Nothing
+ * happens on the server.
+ */
+export const followNewBuildOnLinks = (): (() => void) => {
+  if (typeof document === "undefined") {
+    return () => {
+      // Nothing listened on the server: there is nothing to stop.
+    };
+  }
+
+  document.addEventListener("click", followClick, true);
+
+  return () => {
+    document.removeEventListener("click", followClick, true);
+  };
+};
+
+/** How a client router moves, as Next.js's `onRouterTransitionStart` names it. */
+export type RouterTransitionType = "push" | "replace" | "traverse";
+
+/**
+ * Makes the router's next move to another page load the whole page once a newer build is live,
+ * from Next.js's `onRouterTransitionStart` (`instrumentation-client.ts`):
+ * `export const onRouterTransitionStart = followNewBuildOnTransition();`. It covers the moves
+ * `followNewBuildOnLinks` cannot see: back and forward, which load the address the browser moved
+ * to, and `router.push` or `router.replace` from the app's code, which load the address they
+ * name (under Next's `basePath`, as `withDeployWatch` tells the browser). A move within the page
+ * stays as it is. Next.js calls it as the move starts and goes on with the move; the whole-page
+ * load takes over from it. Nothing happens on the server.
+ */
+export const followNewBuildOnTransition = (): ((
+  url: string,
+  navigationType: RouterTransitionType
+) => void) => {
+  if (typeof window === "undefined") {
+    return () => {
+      // No router moves on the server.
+    };
+  }
+
+  // The path the router shows, as the last move left it. Back and forward have moved the address
+  // before the router hears of it, so this is where they come from. A push or replace has not
+  // moved it yet, so it comes from the address itself: a move that never committed leaves no
+  // trace there.
+  let shown = window.location.pathname;
+
+  return (url, navigationType) => {
+    const traverse = navigationType === "traverse";
+    const here = new URL(window.location.href);
+
+    let destination: URL;
+
+    try {
+      // Next.js names a move's address without its `basePath`, which it adds itself.
+      destination = traverse
+        ? here
+        : new URL(
+            url.startsWith("/") ? `${definedBasePath()}${url}` : url,
+            here
+          );
+    } catch {
+      return;
+    }
+
+    const from = traverse ? shown : here.pathname;
+    shown = destination.pathname;
+
+    if (destination.pathname === from || !watch?.isNew()) {
+      return;
+    }
+
+    watch.reload(traverse ? undefined : destination.href, {
+      replace: navigationType === "replace",
+    });
+  };
 };

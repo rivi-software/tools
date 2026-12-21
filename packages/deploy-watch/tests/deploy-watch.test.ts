@@ -847,3 +847,36 @@ describe(isChunkLoadError, () => {
     expect(isChunkLoadError(null)).toBeFalsy();
   });
 });
+
+/** An error as the bundler's runtime throws it: a message, and the name it gives it. */
+const named = (message: string, name = "Error") =>
+  Object.assign(new Error(message), { name });
+
+describe("isChunkLoadError with Next.js", () => {
+  it("knows Turbopack's and webpack's failed chunks, by their name or their words", () => {
+    for (const error of [
+      // Turbopack's runtime, for a script and for a stylesheet.
+      named(
+        "Failed to load chunk /_next/static/chunks/0abc.js from module 1234: TypeError: Failed to fetch",
+        "ChunkLoadError"
+      ),
+      named(
+        "Failed to load chunk /_next/static/chunks/0abc.css from module 1234"
+      ),
+      // webpack's, and its CSS extraction's.
+      named(
+        "Loading chunk 123 failed.\n(missing: https://x.test/_next/static/chunks/123.js)",
+        "ChunkLoadError"
+      ),
+      named(
+        "Loading CSS chunk 456 failed.\n(https://x.test/_next/static/css/456.css)"
+      ),
+      named("anything", "ChunkLoadError"),
+    ]) {
+      expect(isChunkLoadError(error)).toBeTruthy();
+    }
+
+    expect(isChunkLoadError(named("Loading the inbox failed"))).toBeFalsy();
+    expect(isChunkLoadError({ name: "ChunkLoadError" })).toBeFalsy();
+  });
+});
