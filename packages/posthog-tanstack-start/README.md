@@ -202,7 +202,7 @@ The build script stays as it is (`opennextjs-cloudflare build`, or `next build`)
 - **Request errors.** Next.js answers what a server component, a route handler, a server action or the proxy throws before the Worker's `fetch` sees it, and calls `onRequestError` from `instrumentation.ts` instead. `onRequestError` rebuilds the request on the address it was asked on and reports it with `captureServerException`, so the event has the same address, person and session, with Next.js' route (`next_route_path`, such as `/t/[token]`), router, route type and render source. Next.js leaves out `redirect()` and `notFound()`. List secret paths for `setSecretPaths` and `redactSecretPaths` in TanStack Router's syntax: `/t/$token` for `app/t/[token]`.
 - **The browser's settings.** `posthogBrowserConfig(env)` reads `POSTHOG_PROJECT_TOKEN` and `POSTHOG_HOST` from the vars it is handed, and answers null when the token is empty, which turns PostHog off on the client.
 
-What is not covered: whether a server stack frame resolves to its source. The server's maps are uploaded for Next.js' own server chunks, which OpenNext and Wrangler bundle again into the Worker.
+What is not covered: whether a server stack frame resolves to its source. The server's maps are uploaded for Next.js' own server chunks, which OpenNext and Wrangler bundle again into the Worker. An upload from a build that `opennextjs-cloudflare build` wraps has not been checked against PostHog either; the browser's maps were checked with `next build` alone.
 
 ## In your app's tests
 
