@@ -360,7 +360,7 @@ describe("a build directory and its store", () => {
       expect(store.deletes).toStrictEqual([]);
     });
 
-    it("refuses an asset path that nests with one the store keeps, before it touches the store", async () => {
+    it("refuses an asset path that nests with one the store keeps, before it writes or deletes", async () => {
       await writeBuild({ "assets/chunks/b.js": "b", "assets/a.js": "a" });
 
       for (const [prefix, existing] of [
@@ -435,6 +435,7 @@ describe(recordPrefix, () => {
     expect(recordPrefix(recordKey("/_next/static/"))).toBe("/_next/static/");
     expect(recordPrefix("assets/record.js")).toBeUndefined();
     expect(recordPrefix("records")).toBeUndefined();
+    expect(recordPrefix("record:foo/bar.js")).toBeUndefined();
   });
 });
 

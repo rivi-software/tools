@@ -19,6 +19,9 @@ export const PREVIOUS_ASSETS_BINDING = "PREVIOUS_ASSETS";
  */
 export const ASSET_PATH_PREFIX = "/assets/";
 
+// The store's records are `record` and `record:<asset path>`, so no asset path's keys start so.
+const RECORD_PATH = "/record";
+
 /** A path segment the asset path may not have: it would widen or leave the build directory. */
 const UNSAFE_SEGMENTS = new Set(["", ".", ".."]);
 
@@ -26,7 +29,8 @@ const UNSAFE_SEGMENTS = new Set(["", ".", ".."]);
  * The asset path as given, once it is checked: a URL path that starts and ends with `/` and is not
  * the root, such as `/_next/static/`. The root would put every key in the store, the record
  * included, in reach of a deploy's pruning. An empty, `.` or `..` segment (`//`, `/./`, `/../`)
- * is refused too, since the deploy also reads the build directory at that path.
+ * is refused too, since the deploy also reads the build directory at that path, and so is a path
+ * that starts with `/record`, whose files' keys would mix with the store's records.
  */
 export const assetPathPrefix = (prefix: string = ASSET_PATH_PREFIX) => {
   if (
@@ -36,10 +40,11 @@ export const assetPathPrefix = (prefix: string = ASSET_PATH_PREFIX) => {
     prefix
       .slice(1, -1)
       .split("/")
-      .some((segment) => UNSAFE_SEGMENTS.has(segment))
+      .some((segment) => UNSAFE_SEGMENTS.has(segment)) ||
+    prefix.startsWith(RECORD_PATH)
   ) {
     throw new Error(
-      `The asset path ${JSON.stringify(prefix)} is not a URL path below the root that starts and ends with /, without empty, . or .. segments, such as /_next/static/`
+      `The asset path ${JSON.stringify(prefix)} is not a URL path below the root that starts and ends with /, without empty, . or .. segments and not under /record, such as /_next/static/`
     );
   }
 

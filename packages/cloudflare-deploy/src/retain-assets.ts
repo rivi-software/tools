@@ -40,14 +40,15 @@ export const recordKey = (prefix: string = ASSET_PATH_PREFIX) =>
 
 /**
  * The asset path a record key belongs to: `/assets/` for `record`, `/<path>` for
- * `record:<path>`, and `undefined` for a key that is no record.
+ * `record:<path>/`, and `undefined` for a key that is no record. An asset path ends with `/`, so
+ * a key that does not is no record.
  */
 export const recordPrefix = (key: string) => {
   if (key === RECORD_KEY) {
     return ASSET_PATH_PREFIX;
   }
 
-  return key.startsWith(`${RECORD_KEY}:`)
+  return key.startsWith(`${RECORD_KEY}:`) && key.endsWith("/")
     ? `/${key.slice(RECORD_KEY.length + 1)}`
     : undefined;
 };

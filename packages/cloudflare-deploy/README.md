@@ -139,7 +139,7 @@ This package keeps every build's hashed files in a KV namespace of the app's own
 2. deletes the files no tab needs any more
 3. writes the store's `record` last
 
-It lists, uploads and deletes only keys under the asset path, each the file's URL path without the leading slash (`_next/static/chunks/main-abc.js`). The record of `/assets/` is `record`; another asset path has one of its own, `record:<path without the leading slash>` (`record:_next/static/`), so a store never mixes two asset paths' files. Two asset paths in one store may not contain each other (`/assets/` and `/assets/chunks/`): listing the shorter one would list the longer one's files too, so the deploy refuses such a path before it touches the store.
+It lists, uploads and deletes only keys under the asset path, each the file's URL path without the leading slash (`_next/static/chunks/main-abc.js`). The record of `/assets/` is `record`; another asset path has one of its own, `record:<path without the leading slash>` (`record:_next/static/`), so a store never mixes two asset paths' files. Two asset paths in one store may not contain each other (`/assets/` and `/assets/chunks/`): listing the shorter one would list the longer one's files too, so the deploy refuses such a path before it writes to or deletes from the store. An asset path may not start with `/record` either, where its keys would mix with the records.
 
 The record lists every stored file with the time the first deploy without it went live (`null` while it is live). A file the record does not know counts from the current deploy, so a lost record or a run that stopped halfway removes nothing early, and a rerun changes nothing.
 

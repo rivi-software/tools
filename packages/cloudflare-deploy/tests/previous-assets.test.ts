@@ -107,6 +107,9 @@ describe(assetPathPrefix, () => {
       "/_next//static/",
       "/_next/../static/",
       "/assets/./",
+      "/record/",
+      "/record:foo/",
+      "/records/",
     ]) {
       expect(() => assetPathPrefix(prefix)).toThrow(/not a URL path/u);
     }
