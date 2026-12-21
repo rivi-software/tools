@@ -1,15 +1,10 @@
 import posthogRollupPlugin from "@posthog/rollup-plugin";
 import type { Plugin } from "vite";
 
-export interface PostHogSourcemapOptions {
-  /** The release the maps belong to in PostHog, such as the app's name. */
-  releaseName: string;
-  /**
-   * The release's version: by default the commit CI builds, `GITHUB_SHA`, or
-   * `WORKERS_CI_COMMIT_SHA` on Cloudflare Workers Builds.
-   */
-  releaseVersion?: string;
-}
+import { sourcemapUpload } from "./sourcemap-upload.js";
+import type { PostHogSourcemapOptions } from "./sourcemap-upload.js";
+
+export type { PostHogSourcemapOptions } from "./sourcemap-upload.js";
 
 /**
  * Source maps for PostHog error tracking, uploaded when POSTHOG_PERSONAL_API_KEY is set (on the
@@ -18,23 +13,16 @@ export interface PostHogSourcemapOptions {
  * by default. The browser's maps are deleted after the upload so they are never served; the
  * server's maps stay on disk, because Wrangler uploads a Worker's too (`upload_source_maps`).
  */
-export const posthogSourcemaps = ({
-  releaseName,
-  releaseVersion = process.env.GITHUB_SHA || process.env.WORKERS_CI_COMMIT_SHA,
-}: PostHogSourcemapOptions): Plugin[] => {
-  const personalApiKey = process.env.POSTHOG_PERSONAL_API_KEY;
+export const posthogSourcemaps = (
+  sourcemapOptions: PostHogSourcemapOptions
+): Plugin[] => {
+  const upload = sourcemapUpload(sourcemapOptions);
 
-  if (!personalApiKey) {
+  if (!upload) {
     return [];
   }
 
-  const options = {
-    personalApiKey,
-    projectId: process.env.POSTHOG_PROJECT_ID,
-    host: process.env.POSTHOG_API_HOST || "https://us.posthog.com",
-  };
-
-  const release = { releaseName, releaseVersion };
+  const { release, ...options } = upload;
 
   return [
     {
