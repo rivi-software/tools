@@ -96,7 +96,18 @@ describe(assetPathPrefix, () => {
     expect(assetPathPrefix()).toBe("/assets/");
     expect(assetPathPrefix("/_next/static/")).toBe("/_next/static/");
 
-    for (const prefix of ["/", "", "_next/static/", "/_next/static"]) {
+    for (const prefix of [
+      "/",
+      "",
+      "_next/static/",
+      "/_next/static",
+      "//",
+      "/../",
+      "/./",
+      "/_next//static/",
+      "/_next/../static/",
+      "/assets/./",
+    ]) {
       expect(() => assetPathPrefix(prefix)).toThrow(/not a URL path/u);
     }
   });

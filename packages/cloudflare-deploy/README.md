@@ -139,7 +139,7 @@ This package keeps every build's hashed files in a KV namespace of the app's own
 2. deletes the files no tab needs any more
 3. writes the store's `record` last
 
-It lists, uploads and deletes only keys under the asset path, each the file's URL path without the leading slash (`_next/static/chunks/main-abc.js`). The record of `/assets/` is `record`; another asset path has one of its own, `record:<path without the leading slash>` (`record:_next/static/`), so a store never mixes two asset paths' files.
+It lists, uploads and deletes only keys under the asset path, each the file's URL path without the leading slash (`_next/static/chunks/main-abc.js`). The record of `/assets/` is `record`; another asset path has one of its own, `record:<path without the leading slash>` (`record:_next/static/`), so a store never mixes two asset paths' files. Two asset paths in one store may not contain each other (`/assets/` and `/assets/chunks/`): listing the shorter one would list the longer one's files too, so the deploy refuses such a path before it touches the store.
 
 The record lists every stored file with the time the first deploy without it went live (`null` while it is live). A file the record does not know counts from the current deploy, so a lost record or a run that stopped halfway removes nothing early, and a rerun changes nothing.
 
@@ -185,11 +185,11 @@ The first deploy after the store exists keeps only its own build, so it cannot p
 A Next.js app built by [OpenNext](https://opennext.js.org/cloudflare) serves its hashed files under `/_next/static/`, and `opennextjs-cloudflare build` writes them to `.open-next/assets/_next/static/`. Name that asset path in both halves. The deploy reads the same config Wrangler deploys, here a `wrangler.json` at the app's root:
 
 ```jsonc
-// wrangler.json (the command reads plain JSON)
+// wrangler.json: the command reads plain JSON, so leave out this comment and trailing commas
 {
   "main": "worker.ts",
   "assets": { "directory": ".open-next/assets", "binding": "ASSETS" },
-  "kv_namespaces": [{ "binding": "PREVIOUS_ASSETS", "id": "<namespace id>" }],
+  "kv_namespaces": [{ "binding": "PREVIOUS_ASSETS", "id": "<namespace id>" }]
 }
 ```
 

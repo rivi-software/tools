@@ -7,11 +7,13 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { KvEntry } from "../src/cloudflare-api.js";
 import {
   RECORD_KEY,
+  assertSeparateAssetPath,
   parseRetainAssetsArgs,
   planRetention,
   previousAssetsTarget,
   readBuildFiles,
   recordKey,
+  recordPrefix,
   retainBuildAssets,
 } from "../src/retain-assets.js";
 import type { AssetRecord } from "../src/retain-assets.js";
@@ -358,6 +360,32 @@ describe("a build directory and its store", () => {
       expect(store.deletes).toStrictEqual([]);
     });
 
+    it("refuses an asset path that nests with one the store keeps, before it touches the store", async () => {
+      await writeBuild({ "assets/chunks/b.js": "b", "assets/a.js": "a" });
+
+      for (const [prefix, existing] of [
+        ["/assets/chunks/", RECORD_KEY],
+        ["/assets/", "record:assets/chunks/"],
+      ] as const) {
+        const store = fakeStore({
+          [existing]: JSON.stringify({ build: "a", at: at(0), files: {} }),
+        });
+
+        // oxlint-disable-next-line eslint/no-await-in-loop -- each case runs on a store of its own
+        await expect(
+          retainBuildAssets({
+            ...store,
+            namespaceId: "ns",
+            clientDir: directory,
+            build: "b",
+            prefix,
+          })
+        ).rejects.toThrow(/overlaps/u);
+        expect(store.writes).toStrictEqual([]);
+        expect(store.deletes).toStrictEqual([]);
+      }
+    });
+
     it("refuses a record it cannot read rather than treating the store as empty", async () => {
       await writeBuild({ "assets/b.js": "b" });
       const store = fakeStore({ [RECORD_KEY]: '{"files":[]}' });
@@ -398,6 +426,29 @@ describe(previousAssetsTarget, () => {
         "/app/dist/server/wrangler.json"
       )
     ).toThrow(/binds no PREVIOUS_ASSETS/u);
+  });
+});
+
+describe(recordPrefix, () => {
+  it("reads the asset path back from a record key, and nothing from another key", () => {
+    expect(recordPrefix(RECORD_KEY)).toBe("/assets/");
+    expect(recordPrefix(recordKey("/_next/static/"))).toBe("/_next/static/");
+    expect(recordPrefix("assets/record.js")).toBeUndefined();
+    expect(recordPrefix("records")).toBeUndefined();
+  });
+});
+
+describe(assertSeparateAssetPath, () => {
+  it("allows the same or a separate asset path and refuses one that nests", () => {
+    expect(() =>
+      assertSeparateAssetPath("/_next/static/", [
+        RECORD_KEY,
+        "record:_next/static/",
+      ])
+    ).not.toThrow();
+    expect(() =>
+      assertSeparateAssetPath("/assets/static/", ["record:assets/"])
+    ).toThrow(/overlaps \/assets\//u);
   });
 });
 

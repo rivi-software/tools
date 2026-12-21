@@ -38,6 +38,44 @@ export const recordKey = (prefix: string = ASSET_PATH_PREFIX) =>
     ? RECORD_KEY
     : `${RECORD_KEY}:${assetKey(prefix)}`;
 
+/**
+ * The asset path a record key belongs to: `/assets/` for `record`, `/<path>` for
+ * `record:<path>`, and `undefined` for a key that is no record.
+ */
+export const recordPrefix = (key: string) => {
+  if (key === RECORD_KEY) {
+    return ASSET_PATH_PREFIX;
+  }
+
+  return key.startsWith(`${RECORD_KEY}:`)
+    ? `/${key.slice(RECORD_KEY.length + 1)}`
+    : undefined;
+};
+
+/**
+ * Refuses an asset path that nests with one another deploy keeps in the same store (`/assets/`
+ * and `/assets/chunks/`): listing the shorter one also lists the longer one's files, so its
+ * deploy would age and remove files the other build still serves.
+ */
+export const assertSeparateAssetPath = (
+  prefix: string,
+  recordKeys: string[]
+) => {
+  for (const key of recordKeys) {
+    const other = recordPrefix(key);
+
+    if (
+      other !== undefined &&
+      other !== prefix &&
+      (other.startsWith(prefix) || prefix.startsWith(other))
+    ) {
+      throw new Error(
+        `The asset path ${prefix} overlaps ${other}, which this store keeps too (${key}). Give each asset path a store of its own, or paths that do not contain each other.`
+      );
+    }
+  }
+};
+
 export interface AssetRecord {
   /** The build the last deploy put live, for a person reading the store. */
   build: string;
@@ -301,11 +339,14 @@ export const retainBuildAssets = async (input: {
   const prefix = assetPathPrefix(input.prefix);
   const record = recordKey(prefix);
 
-  const [files, recordText, stored] = await Promise.all([
+  const [files, recordText, stored, recordKeys] = await Promise.all([
     readBuildFiles(input.clientDir, prefix),
     kv.getText(input.namespaceId, record),
     kv.listKeys(input.namespaceId, { prefix: assetKey(prefix) }),
+    kv.listKeys(input.namespaceId, { prefix: RECORD_KEY }),
   ]);
+
+  assertSeparateAssetPath(prefix, recordKeys);
 
   const plan = planRetention({
     record: recordText === undefined ? null : parseAssetRecord(recordText),

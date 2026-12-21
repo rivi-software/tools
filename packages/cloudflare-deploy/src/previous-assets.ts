@@ -19,15 +19,27 @@ export const PREVIOUS_ASSETS_BINDING = "PREVIOUS_ASSETS";
  */
 export const ASSET_PATH_PREFIX = "/assets/";
 
+/** A path segment the asset path may not have: it would widen or leave the build directory. */
+const UNSAFE_SEGMENTS = new Set(["", ".", ".."]);
+
 /**
  * The asset path as given, once it is checked: a URL path that starts and ends with `/` and is not
  * the root, such as `/_next/static/`. The root would put every key in the store, the record
- * included, in reach of a deploy's pruning.
+ * included, in reach of a deploy's pruning. An empty, `.` or `..` segment (`//`, `/./`, `/../`)
+ * is refused too, since the deploy also reads the build directory at that path.
  */
 export const assetPathPrefix = (prefix: string = ASSET_PATH_PREFIX) => {
-  if (prefix.length < 3 || !prefix.startsWith("/") || !prefix.endsWith("/")) {
+  if (
+    prefix.length < 3 ||
+    !prefix.startsWith("/") ||
+    !prefix.endsWith("/") ||
+    prefix
+      .slice(1, -1)
+      .split("/")
+      .some((segment) => UNSAFE_SEGMENTS.has(segment))
+  ) {
     throw new Error(
-      `The asset path ${JSON.stringify(prefix)} is not a URL path below the root that starts and ends with /, such as /_next/static/`
+      `The asset path ${JSON.stringify(prefix)} is not a URL path below the root that starts and ends with /, without empty, . or .. segments, such as /_next/static/`
     );
   }
 
