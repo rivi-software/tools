@@ -9,8 +9,8 @@ app's static assets, from the build's own file that withDeployWatch wrote into
 _next/static. Run it after the build, such as after opennextjs-cloudflare build.
 
   assets dir   The directory the host serves at the app's root, which holds
-               _next/static. Default: ${OPENNEXT_ASSETS} (with a basePath,
-               ${OPENNEXT_ASSETS}/<basePath>)
+               _next/static. Default: ${OPENNEXT_ASSETS}. The command does
+               not read basePath: with one, name ${OPENNEXT_ASSETS}/<basePath>.
 
 The path is relative to the current directory.`;
 

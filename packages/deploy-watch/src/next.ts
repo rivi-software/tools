@@ -237,7 +237,7 @@ export type PublishResult =
 /**
  * Copies the build's own file (`_next/static/deploy-watch-<id>.json`, which `withDeployWatch`
  * wrote) to `build.json` at the root of the assets a host serves, such as OpenNext's
- * `.open-next/assets` (or `.open-next/assets/<basePath>` with a `basePath`). Run it after the
+ * `.open-next/assets` (with a `basePath`, the caller names `.open-next/assets/<basePath>`). Run it after the
  * build that copied Next.js's files there. A build without an id has no file, and nothing is
  * written; two of them say the directory holds more than one build, which is an error.
  */

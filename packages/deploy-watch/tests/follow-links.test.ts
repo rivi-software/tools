@@ -37,20 +37,32 @@ const openTab = async ({
   sessionStorage.clear();
 
   const loads: (string | undefined)[] = [];
+  // The loads that took the place of the current history entry.
+  const replaced: string[] = [];
   vi.spyOn(window.location, "assign").mockImplementation((href) => {
     loads.push(String(href));
+  });
+  vi.spyOn(window.location, "replace").mockImplementation((href) => {
+    loads.push(String(href));
+    replaced.push(String(href));
   });
   vi.spyOn(window.location, "reload").mockImplementation(() => {
     loads.push(undefined);
   });
+  let answer = live;
   // oxlint-disable-next-line eslint/require-await -- `fetch` answers with a promise, and the watch awaits what this stand-in returns
-  vi.stubGlobal("fetch", async () => Response.json(live));
+  vi.stubGlobal("fetch", async () => Response.json(answer));
   vi.resetModules();
   const deployWatch = await import("../src/index.js");
 
   return {
     ...deployWatch,
     loads,
+    replaced,
+    /** Makes `/build.json` answer `next` from now on. */
+    goLive(next: { id: string }) {
+      answer = next;
+    },
     /** Follows links, until the test is over. */
     followNewBuildOnLinks() {
       const stop = deployWatch.followNewBuildOnLinks();
@@ -58,8 +70,12 @@ const openTab = async ({
 
       return stop;
     },
-    /** Starts the watch and waits until it has read `/build.json`. */
+    /**
+     * Starts the watch and waits until it has read `/build.json`. The listeners and the timer it
+     * installs on the shared window are removed after the test, so no later test runs them.
+     */
     async start({ expectNew = true } = {}) {
+      stops.push(trackWatch());
       deployWatch.startDeployWatch();
       // A chunk that failed to load checks at once.
       window.dispatchEvent(new Event("vite:preloadError"));
@@ -67,6 +83,35 @@ const openTab = async ({
         expect(deployWatch.isNewBuildLive()).toBe(expectNew)
       );
     },
+  };
+};
+
+/**
+ * Records the listeners and timers added to the window and the document from now on, until the
+ * function it returns removes them.
+ */
+const trackWatch = () => {
+  // A test may stub the globals away before its teardown runs.
+  const win = window;
+  const doc = document;
+
+  // Spies call through: they only record what the watch added.
+  const windowListeners = vi.spyOn(win, "addEventListener");
+  const documentListeners = vi.spyOn(doc, "addEventListener");
+  const intervals = vi.spyOn(win, "setInterval");
+
+  return () => {
+    for (const [type, listener, options] of windowListeners.mock.calls) {
+      win.removeEventListener(type, listener, options);
+    }
+
+    for (const [type, listener, options] of documentListeners.mock.calls) {
+      doc.removeEventListener(type, listener, options);
+    }
+
+    for (const { value } of intervals.mock.results) {
+      win.clearInterval(value);
+    }
   };
 };
 
@@ -238,6 +283,38 @@ describe("following a new build in a client router", () => {
       onRouterTransitionStart("/inbox?filter=unread", "push");
       expect(tab.loads).toStrictEqual([]);
       onRouterTransitionStart("/settings", "replace");
+      expect(tab.loads).toStrictEqual([`${ORIGIN}/settings`]);
+      // A replace keeps its meaning: the new page takes the old one's history entry.
+      expect(tab.replaced).toStrictEqual([`${ORIGIN}/settings`]);
+    });
+
+    it("a push loads the page it names, and keeps the history entry before it", async () => {
+      const tab = await openTab();
+      const onRouterTransitionStart = tab.followNewBuildOnTransition();
+      await tab.start();
+
+      onRouterTransitionStart("/settings", "push");
+      expect(tab.loads).toStrictEqual([`${ORIGIN}/settings`]);
+      expect(tab.replaced).toStrictEqual([]);
+    });
+
+    it("a move that never committed does not hide a later move to the same page", async () => {
+      const tab = await openTab({ live: { id: "a" } });
+      const onRouterTransitionStart = tab.followNewBuildOnTransition();
+      await tab.start({ expectNew: false });
+
+      // The router starts a move to /settings that it never finishes: the address stays.
+      onRouterTransitionStart("/settings", "push");
+      expect(tab.loads).toStrictEqual([]);
+
+      tab.goLive({ id: "b" });
+      // A failed chunk checks at once; the first may still wait on the check the start began.
+      await vi.waitFor(() => {
+        window.dispatchEvent(new Event("vite:preloadError"));
+        expect(tab.isNewBuildLive()).toBeTruthy();
+      });
+
+      onRouterTransitionStart("/settings", "push");
       expect(tab.loads).toStrictEqual([`${ORIGIN}/settings`]);
     });
 

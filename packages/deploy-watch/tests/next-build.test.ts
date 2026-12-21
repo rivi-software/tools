@@ -134,6 +134,10 @@ describe("the Next.js config in a real build", () => {
       cwd: root,
       env: {
         ...process.env,
+        // The commit variables that rank above GITHUB_SHA must not reach the build.
+        WORKERS_CI_COMMIT_SHA: "",
+        CF_PAGES_COMMIT_SHA: "",
+        CI_COMMIT_SHA: "",
         GITHUB_SHA: ID,
         NEXT_TELEMETRY_DISABLED: "1",
       },

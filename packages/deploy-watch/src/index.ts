@@ -111,8 +111,17 @@ export interface DeployWatchDeps {
   now: () => number;
   /** The tab's session storage; null where the browser refuses it. */
   storage: SessionStore | null;
-  /** Loads `href` as a whole page, or this page again without one. */
-  load: (href?: string) => void;
+  /**
+   * Loads `href` as a whole page, or this page again without one. With `replace`, `href` takes the
+   * place of the current history entry.
+   */
+  load: (href?: string, options?: ReloadOptions) => void;
+}
+
+/** How a reload onto the live build treats the tab's history. */
+export interface ReloadOptions {
+  /** Whether the new page takes the place of the current history entry, as `router.replace` does. */
+  replace?: boolean;
 }
 
 /** The navigation event `followNewBuild` reads (TanStack Router's `onBeforeNavigate`). */
@@ -454,9 +463,11 @@ export const createDeployWatch = ({
    */
   const startReload = ({
     href,
+    replace = false,
     guardOptional = false,
   }: {
     href?: string;
+    replace?: boolean;
     guardOptional?: boolean;
   } = {}): boolean => {
     if (reloading) {
@@ -468,7 +479,7 @@ export const createDeployWatch = ({
     }
 
     setReloading(true);
-    load(href);
+    load(href, { replace });
 
     return true;
   };
@@ -476,9 +487,10 @@ export const createDeployWatch = ({
   /**
    * Moves the tab onto the live build: `href` as a whole page, or this page again. For the
    * notice, which the user starts, and a move to another page; both happen without storage too.
+   * With `replace`, `href` takes the place of the current history entry, as `router.replace` does.
    */
-  const reload = (href?: string) => {
-    startReload({ href, guardOptional: true });
+  const reload = (href?: string, { replace = false }: ReloadOptions = {}) => {
+    startReload({ href, replace, guardOptional: true });
   };
 
   /**
@@ -768,8 +780,15 @@ export const startDeployWatch = ({ buildFile }: StartOptions = {}): void => {
       : undefined,
     now: Date.now,
     storage: sessionStore(),
-    load: (href) =>
-      href ? window.location.assign(href) : window.location.reload(),
+    load: (href, { replace = false } = {}) => {
+      if (!href) {
+        window.location.reload();
+      } else if (replace) {
+        window.location.replace(href);
+      } else {
+        window.location.assign(href);
+      }
+    },
   });
 
   watch = tab;
@@ -1094,7 +1113,9 @@ export const followNewBuildOnTransition = (): ((
   }
 
   // The path the router shows, as the last move left it. Back and forward have moved the address
-  // before the router hears of it, so this is where they come from.
+  // before the router hears of it, so this is where they come from. A push or replace has not
+  // moved it yet, so it comes from the address itself: a move that never committed leaves no
+  // trace there.
   let shown = window.location.pathname;
 
   return (url, navigationType) => {
@@ -1115,13 +1136,15 @@ export const followNewBuildOnTransition = (): ((
       return;
     }
 
-    const from = shown;
+    const from = traverse ? shown : here.pathname;
     shown = destination.pathname;
 
     if (destination.pathname === from || !watch?.isNew()) {
       return;
     }
 
-    watch.reload(traverse ? undefined : destination.href);
+    watch.reload(traverse ? undefined : destination.href, {
+      replace: navigationType === "replace",
+    });
   };
 };
