@@ -74,16 +74,16 @@
   },
   "devDependencies": {
     "@posthog/nextjs-config": "2.0.0",
-    "@posthog/rollup-plugin": "1.8.0",
+    "@posthog/rollup-plugin": "1.8.1",
     "@tanstack/react-router": "1.171.0",
     "@tanstack/react-start": "1.170.1",
     "happy-dom": "21.0.4",
     "next": "16.5.3",
-    "posthog-js": "1.457.11",
-    "posthog-node": "6.7.0",
+    "posthog-js": "1.462.0",
+    "posthog-node": "6.10.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",
-    "vite": "8.4.1"
+    "vite": "8.4.4"
   },
   "keywords": [
     "posthog",

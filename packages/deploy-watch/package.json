@@ -51,14 +51,14 @@
     }
   },
   "devDependencies": {
-    "@posthog/rollup-plugin": "1.8.0",
-    "@types/react": "19.3.3",
+    "@posthog/rollup-plugin": "1.8.1",
+    "@types/react": "19.3.4",
     "@types/react-dom": "19.3.0",
     "happy-dom": "21.0.4",
     "next": "16.5.3",
     "react": "19.3.1",
     "react-dom": "19.3.1",
-    "vite": "8.4.1"
+    "vite": "8.4.4"
   },
   "keywords": [
     "deploy",
