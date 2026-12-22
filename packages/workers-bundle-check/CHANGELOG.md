@@ -1,5 +1,11 @@
 # @rivi-software/workers-bundle-check
 
+## 1.0.3
+
+### Patch Changes
+
+- 192e003: Depend on `minimatch` 11.0.12 or later instead of 11.0.9. Globs match the same files as before, and a pattern with more than one `**`, such as `a/**/b/**/c`, matches a path faster.
+
 ## 1.0.2
 
 ### Patch Changes
