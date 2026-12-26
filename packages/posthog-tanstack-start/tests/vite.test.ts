@@ -1,15 +1,15 @@
-import type { PostHogRollupPluginOptions } from "@posthog/rollup-plugin";
+import type { PluginConfig } from "@posthog/rollup-plugin";
 import type { Environment } from "vite";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { posthogSourcemaps } from "../src/vite.js";
 
 // SAFETY: the stand-in plugin below pushes the options it was called with, and nothing else writes here.
-const created = vi.hoisted(() => [] as PostHogRollupPluginOptions[]);
+const created = vi.hoisted(() => [] as PluginConfig[]);
 
 // oxlint-disable-next-line anti-slop/no-module-mocking -- the plugin's only seam is the module it imports: `posthogSourcemaps` takes no injection point and the real plugin would upload
 vi.mock(import("@posthog/rollup-plugin"), () => ({
-  default: (options: PostHogRollupPluginOptions) => {
+  default: (options: PluginConfig) => {
     created.push(options);
 
     return { name: "posthog" };
