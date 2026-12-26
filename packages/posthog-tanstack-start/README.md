@@ -25,9 +25,9 @@ The PostHog libraries are peer dependencies, so the app and this package share o
 - `@posthog/rollup-plugin`: only `./vite` needs it.
 - `@posthog/nextjs-config` and `next`: only `./next-config` and `./next` need them ([Next.js](#nextjs)).
 
-The rollup plugin depends on `@posthog/cli`, whose build script pnpm 12 asks you to approve or deny. Deny it, because the CLI downloads its binary when it first runs: put `allowBuilds: { "@posthog/cli": false }` in `pnpm-workspace.yaml`.
+Version 1.6 of the rollup plugin depends on `@posthog/cli`, whose build script pnpm 12 asks you to approve or deny. Deny it, because the CLI downloads its binary when it first runs: put `allowBuilds: { "@posthog/cli": false }` in `pnpm-workspace.yaml`. Version 1.7 and later do not depend on it.
 
-It needs TanStack Start 1.169 or later (with TanStack Router 1.170 or later), Vite 6, 7 or 8, posthog-node 6 and posthog-js 1.438.21 or later. The package is ESM only.
+It needs TanStack Start 1.169 or later (with TanStack Router 1.170 or later), Vite 6, 7 or 8, posthog-node 6 and posthog-js 1.438.21 or later. The source map upload needs `@posthog/rollup-plugin` 1.6.2 or later, or 2. The package is ESM only.
 
 ## Entry points
 
