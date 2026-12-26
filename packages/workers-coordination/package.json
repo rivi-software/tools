@@ -25,8 +25,8 @@
     "test": "vitest run"
   },
   "devDependencies": {
-    "@cloudflare/workers-types": "5.20261214.1",
-    "miniflare": "5.20261210.0"
+    "@cloudflare/workers-types": "5.20261217.1",
+    "miniflare": "5.20261216.0"
   },
   "repository": {
     "type": "git",
