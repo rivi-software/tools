@@ -11,7 +11,11 @@ import {
   isCI,
   noBuildIdWarning,
 } from "./build.js";
+import type { NameModules } from "./build.js";
 import { ownBuildFilePath } from "./own-build-file.js";
+import { fingerprintTurbopackModules } from "./turbopack.js";
+
+export type { LazyFile } from "./build.js";
 
 /** Where Next.js serves its browser files from, under its `basePath`. */
 export const NEXT_ASSETS_DIR = "_next/static";
@@ -36,12 +40,27 @@ const NEXT_BUILD_ID_FILES = new Set([
 
 const OWN_BUILD_FILE = /^deploy-watch-[\w.-]+\.json$/u;
 
+/** What `modules` needs that a build lacks, by why it could not be read. */
+const MODULES_NEED = {
+  "no-source-maps":
+    "the build has no browser source maps. Set `productionBrowserSourceMaps: true` in the Next.js config.",
+  "not-turbopack": "it needs a Turbopack build, and this one is not.",
+} as const;
+
 export interface WithDeployWatchOptions {
   /**
    * The build's id; by default the commit CI builds, from `WORKERS_CI_COMMIT_SHA`,
    * `CF_PAGES_COMMIT_SHA`, `GITHUB_SHA` or `CI_COMMIT_SHA`. Empty turns the watch off.
    */
   buildId?: string;
+  /**
+   * Names the module, or modules, a file the browser loads lazily (`import()`, `next/dynamic`)
+   * belongs to; nothing for a file in none. Each named module gets a fingerprint in `build.json`,
+   * so a notice can wait until a deploy changes the module its page shows
+   * (`useNewBuildNotice({ module })` in `./react`). It needs a Turbopack build with
+   * `productionBrowserSourceMaps: true`; any other build warns and has no module fingerprints.
+   */
+  modules?: NameModules;
 }
 
 /** A Next.js config as `next.config.ts` may export it: an object, or a function of the phase. */
@@ -81,6 +100,16 @@ const filesUnder = async (dir: string): Promise<string[]> => {
     );
 };
 
+/** The directories among `files` that Next.js named after its own build id. */
+const buildIdDirsIn = (files: readonly string[]): ReadonlySet<string> =>
+  new Set(
+    files.flatMap((file) => {
+      const [dir = "", name = "", ...rest] = file.split("/");
+
+      return rest.length === 0 && NEXT_BUILD_ID_FILES.has(name) ? [dir] : [];
+    })
+  );
+
 /**
  * The browser code's fingerprint (`client`) of a Next.js build, from the name and the exact
  * content of every file in its static directory (`.next/static`, served as `/_next/static`) but
@@ -92,17 +121,7 @@ export const fingerprintNextStatic = async (
   staticDir: string
 ): Promise<string> => {
   const files = await filesUnder(staticDir);
-
-  // The directories that hold Next.js's build-id files.
-  const buildIdDirs = new Set(
-    files.flatMap((file) => {
-      const parts = file.split("/");
-
-      return parts.length === 2 && NEXT_BUILD_ID_FILES.has(parts[1] ?? "")
-        ? [parts[0]]
-        : [];
-    })
-  );
+  const buildIdDirs = buildIdDirsIn(files);
 
   const fingerprints = await Promise.all(
     files
@@ -126,6 +145,40 @@ export const fingerprintNextStatic = async (
 };
 
 /**
+ * Each module's fingerprint in a Next.js build, as `modules` names them, or undefined, with a
+ * warning, for a build that does not tell which file its lazily loaded code came from.
+ */
+const fingerprintNextModules = async (
+  staticDir: string,
+  build: {
+    projectDir: string;
+    id: string;
+    modules: NameModules;
+    chunkGlobal: string;
+  }
+): Promise<Record<string, string> | undefined> => {
+  const files = await filesUnder(staticDir);
+  const buildIdDirs = buildIdDirsIn(files);
+
+  const result = await fingerprintTurbopackModules({
+    ...build,
+    files: files
+      .filter((file) => !buildIdDirs.has(file.split("/")[0] ?? ""))
+      .map((file) => path.join(staticDir, file)),
+  });
+
+  if (result.status === "fingerprinted") {
+    return result.modules;
+  }
+
+  console.warn(
+    `[deploy-watch] \`modules\` is left out of build.json, so a notice for a module shows for any change to the browser code: ${MODULES_NEED[result.status]}`
+  );
+
+  return undefined;
+};
+
+/**
  * Writes the build's own `build.json` into a Next.js build's static directory, under the build's
  * own name (`deploy-watch-<id>.json`), where it is served as `/_next/static/deploy-watch-<id>.json`
  * and a host that keeps a replaced build's assets keeps it too. `deploy-watch-next` copies it to
@@ -134,7 +187,8 @@ export const fingerprintNextStatic = async (
  */
 export const writeNextBuildFile = async (
   staticDir: string,
-  id: string
+  id: string,
+  modules?: Record<string, string>
 ): Promise<string | null> => {
   const name = ownBuildFilePath("", id);
 
@@ -144,9 +198,20 @@ export const writeNextBuildFile = async (
 
   const client = await fingerprintNextStatic(staticDir);
   const file = path.join(staticDir, name);
-  await writeFile(file, `${JSON.stringify({ id, client })}\n`);
+  await writeFile(file, `${JSON.stringify({ id, client, modules })}\n`);
 
   return file;
+};
+
+/** The global Turbopack's chunks register on, which Next.js names after the config's own. */
+const chunkGlobalOf = ({ turbopack }: NextConfig): string => {
+  const name = turbopack?.chunkLoadingGlobal;
+
+  if (!name) {
+    return "TURBOPACK";
+  }
+
+  return name.startsWith("TURBOPACK_") ? name : `TURBOPACK_${name}`;
 };
 
 /**
@@ -159,8 +224,8 @@ export const writeNextBuildFile = async (
  *   (`compiler.define`).
  * - The package is bundled (`transpilePackages`), since a define reaches only bundled code.
  * - After the compile (`compiler.runAfterProductionCompile`), the build's own file goes into its
- *   static directory as `deploy-watch-<id>.json`; `deploy-watch-next` then copies it to
- *   `build.json` at the root of the assets the host serves.
+ *   static directory as `deploy-watch-<id>.json`, with `modules` also each module's fingerprint;
+ *   `deploy-watch-next` then copies it to `build.json` at the root of the assets the host serves.
  *
  * The id is the commit CI builds: `WORKERS_CI_COMMIT_SHA` on Cloudflare Workers Builds,
  * `CF_PAGES_COMMIT_SHA` on Cloudflare Pages, `GITHUB_SHA` on GitHub Actions, and `CI_COMMIT_SHA`
@@ -171,7 +236,7 @@ export const writeNextBuildFile = async (
 export const withDeployWatch =
   (
     config: NextConfigExport = {},
-    { buildId }: WithDeployWatchOptions = {}
+    { buildId, modules }: WithDeployWatchOptions = {}
   ): DeployWatchNextConfig =>
   async (phase, context) => {
     const resolved = isConfigFunction(config)
@@ -216,13 +281,24 @@ export const withDeployWatch =
           __DEPLOY_WATCH_BUILD_ID__: id,
         },
         runAfterProductionCompile: async (metadata) => {
+          const { projectDir, distDir } = metadata;
+          const staticDir = path.resolve(projectDir, distDir, "static");
+
+          // Before the app's own step, which may upload the source maps and delete them.
+          const fingerprints =
+            id && modules
+              ? await fingerprintNextModules(staticDir, {
+                  projectDir,
+                  id,
+                  modules,
+                  chunkGlobal: chunkGlobalOf(resolved),
+                })
+              : undefined;
+
           await runAfter?.(metadata);
 
           if (id) {
-            await writeNextBuildFile(
-              path.resolve(metadata.projectDir, metadata.distDir, "static"),
-              id
-            );
+            await writeNextBuildFile(staticDir, id, fingerprints);
           }
         },
       },

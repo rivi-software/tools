@@ -89,6 +89,8 @@ deployWatch({
 
 Then give the notice the module the page shows: `useNewBuildNotice({ module: "inbox" })`. It shows once a deploy changed that module's code, and also while the tab cannot tell (below). `{ module: null }` is a page in no module, where it never shows. A deploy that changed other code still reaches the tab at its next move. Dismissed, the notice shows again once a later deploy changes the module again.
 
+A Next.js build takes the same function: see [A notice per module with Next.js](#a-notice-per-module-with-nextjs).
+
 ### With PostHog's source map upload
 
 PostHog's source map plugin, `@posthog/rollup-plugin`, writes a snippet into every browser chunk. [`posthogSourcemaps`](https://github.com/rivi-software/tools/tree/main/packages/posthog-tanstack-start#how-it-works) in `@rivi-software/posthog-tanstack-start` adds it to the build when `POSTHOG_PERSONAL_API_KEY` is set.
@@ -195,11 +197,28 @@ export default function ErrorScreen({ error }: { error: Error }) {
 
 A notice is a client component with `useNewBuildNotice()`, as in [Usage](#usage). If `instrumentation-client.ts` already exports `onRouterTransitionStart`, call the function `followNewBuildOnTransition()` returns from it, with the same arguments.
 
+### A notice per module with Next.js
+
+`withDeployWatch` takes the same `modules` function as [the Vite plugin](#a-notice-per-module). It is called for every file the browser loads with `import()` or `next/dynamic`. It needs the build's browser source maps, since Turbopack's chunks do not name the files they came from:
+
+```ts
+// next.config.ts
+export default withDeployWatch(
+  { productionBrowserSourceMaps: true },
+  { modules: ({ id }) => /^src\/features\/([^/]+)\//.exec(id)?.[1] }
+);
+```
+
+- Next.js serves the source maps with the chunks. To keep your source private, delete them after the build, or in the config's own `compiler.runAfterProductionCompile`: `withDeployWatch` reads them before it calls yours.
+- A build without source maps, or with webpack, warns and writes no module fingerprints. `useNewBuildNotice({ module })` then shows for every newer build.
+- A page or layout is not a lazily loaded file, so `modules` is not called for it. A section that is a route of its own gets a fingerprint only for what it loads with `import()` or `next/dynamic`.
+
 ### How it works with Next.js
 
-- **The build's id.** `withDeployWatch(nextConfig, { buildId? })` reads the id as the Vite plugin does, during `next build` alone; `next dev` gets none. It gives the id to the server bundles only (`compiler.defineServer`), which Turbopack applies to server components and server rendering alike. The browser gets where `build.json` and the assets directory are (`compiler.define`), under `basePath`. It adds the package to `transpilePackages`, since a define reaches only code the build bundles. It returns the config as a function of the phase, which Next.js accepts, and takes one too.
+- **The build's id.** `withDeployWatch(nextConfig, { buildId?, modules? })` reads the id as the Vite plugin does, during `next build` alone; `next dev` gets none. It gives the id to the server bundles only (`compiler.defineServer`), which Turbopack applies to server components and server rendering alike. The browser gets where `build.json` and the assets directory are (`compiler.define`), under `basePath`. It adds the package to `transpilePackages`, since a define reaches only code the build bundles. It returns the config as a function of the phase, which Next.js accepts, and takes one too.
 - **The build's file.** After the compile (`compiler.runAfterProductionCompile`), the config writes the build's file into Next.js's static directory, as `.next/static/deploy-watch-<id>.json`. It is served at `/_next/static/deploy-watch-<id>.json` as the page's own build's copy, which a host that keeps a replaced build's `/_next/static` files keeps too. `deploy-watch-next [assets dir]` then copies it to `build.json` at the root of the assets, `.open-next/assets` unless you name another directory. The command does not read `basePath`: with one, name the directory that holds `_next/static`, such as `deploy-watch-next .open-next/assets/docs` for the `basePath` `/docs`. A build without an id writes neither, and the command says so and exits 0.
-- **The fingerprint.** `client` covers the name and content of every file in `.next/static` but source maps and the build's own `deploy-watch-<id>.json`, which differs with every build. Next.js names one directory there after its own build id, which changes with every build; its files count under one name, so a deploy that changed only the server code is not new to an open tab. There are no module fingerprints yet, so `useNewBuildNotice({ module })` shows for every newer build.
+- **The fingerprint.** `client` covers the name and content of every file in `.next/static` but source maps and the build's own `deploy-watch-<id>.json`, which differs with every build. Next.js names one directory there after its own build id, which changes with every build; its files count under one name, so a deploy that changed only the server code is not new to an open tab.
+- **The module fingerprints.** With `modules`, each named module's fingerprint covers the chunks, styles and assets its lazily loaded files bring, and those they load lazily in turn. Turbopack leaves out what the page that loads them already has. As with Vite, it reads them without the names of files and without the build's id. It also leaves out what a build step writes around a chunk's modules, such as a debug id. Turbopack decides which chunk holds code that several sections share, so a change to which sections import it can change the fingerprint of each of them.
 - **The move.** The App Router has no event before it moves, so two parts cover its moves:
   - `followNewBuildOnLinks()` listens to clicks on `document` before the app does. Once a newer build is live, it prevents the default of a plain click on a link to another page of the app, which `<Link>` takes as handled, so the router stays where it is. The app's own handlers still run; one that prevents the default too, to handle the click itself, keeps the tab where it is. Otherwise the tab loads the link's address as a whole page once the click is over, after writing the loop guard. A click with a modifier key or another button, on a link with a `target` or `download`, to another origin or within the page stays the router's.
   - `followNewBuildOnTransition()` gives Next.js's `onRouterTransitionStart` the other moves: back and forward load the address the browser moved to, and `router.push` or `router.replace` load the address they name; a `router.replace` takes the place of the current history entry, as it would have. Next.js goes on with a move once the hook returns, so this is the second line: the whole-page load takes over from it.
@@ -312,11 +331,11 @@ From `@rivi-software/deploy-watch/next` (Next.js config, and Node after the buil
 
 | Export | What |
 | --- | --- |
-| `withDeployWatch(nextConfig, { buildId? })` | Wraps a Next.js config, an object or a function of the phase: the server gets the build's id, the browser where `build.json` is, and the build its own file in `.next/static`; an empty `buildId` turns the watch off |
+| `withDeployWatch(nextConfig, { buildId?, modules? })` | Wraps a Next.js config, an object or a function of the phase: the server gets the build's id, the browser where `build.json` is, and the build its own file in `.next/static`; an empty `buildId` turns the watch off, and `modules` names the module of each lazily loaded file |
 | `publishNextBuildFile(assetsDir)` | What `deploy-watch-next` does: copies the build's own file to `build.json` in `assetsDir`; resolves `{ status: "published", id, file }` or `{ status: "no-build-id" }` |
-| `writeNextBuildFile(staticDir, id)`, `fingerprintNextStatic(staticDir)` | Writes the build's own file into a static directory; the `client` fingerprint of one |
+| `writeNextBuildFile(staticDir, id, modules?)`, `fingerprintNextStatic(staticDir)` | Writes the build's own file into a static directory, with the module fingerprints it is given; the `client` fingerprint of one |
 | `NEXT_ASSETS_DIR`, `OPENNEXT_ASSETS`, `PACKAGE_NAME` | `_next/static`, `.open-next/assets` and the package's name in `transpilePackages` |
-| Types | `WithDeployWatchOptions`, `NextConfigExport`, `DeployWatchNextConfig`, `PublishResult` |
+| Types | `WithDeployWatchOptions`, `LazyFile`, `NextConfigExport`, `DeployWatchNextConfig`, `PublishResult` |
 
 The command `deploy-watch-next [assets dir]` copies the build's file to `build.json` in the assets directory, `.open-next/assets` by default; with a `basePath`, name `.open-next/assets/<basePath>`.
 

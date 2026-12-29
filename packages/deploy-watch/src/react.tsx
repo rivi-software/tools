@@ -31,7 +31,7 @@ export const BuildMeta = () => {
 
 export interface NewBuildNoticeOptions {
   /**
-   * The module the page shows, as the Vite plugin's `modules` names it. The notice then shows only
+   * The module the page shows, as the build's `modules` option names it. The notice then shows only
    * once a deploy changes that module's code, or while the tab cannot tell; a deploy that changes
    * other code reaches the tab at its next move to another page. `null` for a page in no module,
    * where the notice never shows. Left out, every newer build shows it.
