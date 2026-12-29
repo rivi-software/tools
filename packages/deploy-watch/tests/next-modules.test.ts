@@ -222,7 +222,12 @@ describe("the modules of a real Next.js build", () => {
     base = await buildApp();
   }, 240_000);
 
-  afterAll(() => rmSync(root, { recursive: true, force: true }));
+  // A setup that failed made no app, and its error is the one to show.
+  afterAll(() => {
+    if (root) {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
 
   it("calls modules for each lazily loaded file, with the files that import it", () => {
     expect(base.seen).toStrictEqual([
@@ -275,6 +280,24 @@ describe("the modules of a real Next.js build", () => {
 
     expect(after.file.client).not.toBe(before.file.client);
     expect(changed(before.file, after.file)).toStrictEqual([]);
+  }, 120_000);
+
+  it("reads chunks that register on a global the config names", async () => {
+    const named = APP["next.config.mjs"].replace(
+      "  compiler: {",
+      '  turbopack: { chunkLoadingGlobal: "shop" },\n  compiler: {'
+    );
+
+    const { file, chunks } = await buildApp({ "next.config.mjs": named });
+
+    const code = chunks
+      .filter((name) => name.endsWith(".js"))
+      .map((name) =>
+        readFileSync(path.join(root, ".next/static/chunks", name), "utf-8")
+      );
+
+    expect(code.join("\n")).toContain("globalThis.TURBOPACK_shop");
+    expect(changed(base.file, file)).toStrictEqual([]);
   }, 120_000);
 
   it("without source maps, it warns and leaves the modules out", async () => {

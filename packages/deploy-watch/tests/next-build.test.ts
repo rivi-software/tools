@@ -79,7 +79,12 @@ describe("the Next.js config in a real build", () => {
     await buildNextApp(root, ID);
   }, 240_000);
 
-  afterAll(() => rmSync(root, { recursive: true, force: true }));
+  // A setup that failed made no app, and its error is the one to show.
+  afterAll(() => {
+    if (root) {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
 
   it("the server gets the build's id, in a server component and in BuildMeta's tag", () => {
     const html = readFileSync(

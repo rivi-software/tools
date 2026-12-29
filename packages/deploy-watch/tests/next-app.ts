@@ -28,42 +28,49 @@ export const writeFiles = (root: string, files: Record<string, string>) => {
  * Makes a Next.js app of `files`, with this package installed as npm installs it: built files in
  * the app's node_modules. The app sits in this package's directory, so Turbopack, which reads no
  * file outside the project's root (the repository, where the lockfile is), resolves Next.js and
- * React from the package's own dependencies. The caller removes the directory it returns.
+ * React from the package's own dependencies. The caller removes the directory it returns; a setup
+ * that fails removes its own.
  */
 export const createNextApp = async (
   files: Record<string, string>
 ): Promise<string> => {
   const root = mkdtempSync(path.join(packageDir, ".next-build-"));
 
-  const installed = path.join(
-    root,
-    "node_modules",
-    "@rivi-software",
-    "deploy-watch"
-  );
+  try {
+    const installed = path.join(
+      root,
+      "node_modules",
+      "@rivi-software",
+      "deploy-watch"
+    );
 
-  mkdirSync(installed, { recursive: true });
-  await run(tsc, [
-    "-p",
-    path.join(packageDir, "tsconfig.build.json"),
-    "--outDir",
-    path.join(installed, "dist"),
-  ]);
-  cpSync(
-    path.join(packageDir, "package.json"),
-    path.join(installed, "package.json")
-  );
+    mkdirSync(installed, { recursive: true });
+    await run(tsc, [
+      "-p",
+      path.join(packageDir, "tsconfig.build.json"),
+      "--outDir",
+      path.join(installed, "dist"),
+    ]);
+    cpSync(
+      path.join(packageDir, "package.json"),
+      path.join(installed, "package.json")
+    );
 
-  writeFiles(root, {
-    // A package of its own: inside this package's directory, an import of the package's name would
-    // otherwise resolve to this package itself, not to the copy in the app's node_modules.
-    "package.json": JSON.stringify({
-      name: "next-app",
-      private: true,
-      type: "module",
-    }),
-    ...files,
-  });
+    writeFiles(root, {
+      // A package of its own: inside this package's directory, an import of the package's name would
+      // otherwise resolve to this package itself, not to the copy in the app's node_modules.
+      "package.json": JSON.stringify({
+        name: "next-app",
+        private: true,
+        type: "module",
+      }),
+      ...files,
+    });
+  } catch (error) {
+    rmSync(root, { recursive: true, force: true });
+
+    throw error;
+  }
 
   return root;
 };

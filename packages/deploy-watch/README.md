@@ -210,7 +210,7 @@ export default withDeployWatch(
 ```
 
 - Next.js serves the source maps with the chunks. To keep your source private, delete them after the build, or in the config's own `compiler.runAfterProductionCompile`: `withDeployWatch` reads them before it calls yours.
-- A build without source maps, or with webpack, warns and writes no module fingerprints. `useNewBuildNotice({ module })` then shows for every newer build.
+- A build with an id but without source maps, or with webpack, warns and writes no module fingerprints. `useNewBuildNotice({ module })` then shows for every newer build.
 - A page or layout is not a lazily loaded file, so `modules` is not called for it. A section that is a route of its own gets a fingerprint only for what it loads with `import()` or `next/dynamic`.
 
 ### How it works with Next.js
