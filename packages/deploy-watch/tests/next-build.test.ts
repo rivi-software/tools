@@ -1,31 +1,13 @@
 import { execFile } from "node:child_process";
-import {
-  cpSync,
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  readdirSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { cpSync, existsSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import path from "node:path";
 import { promisify } from "node:util";
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-const run = promisify(execFile);
-const packageDir = path.join(import.meta.dirname, "..");
-const tsc = path.join(packageDir, "..", "..", "node_modules", ".bin", "tsc");
+import { buildNextApp, createNextApp } from "./next-app.js";
 
-const next = path.join(
-  packageDir,
-  "node_modules",
-  "next",
-  "dist",
-  "bin",
-  "next"
-);
+const run = promisify(execFile);
 
 const ID = "0123456789abcdef0123456789abcdef01234567";
 
@@ -35,13 +17,6 @@ const ID = "0123456789abcdef0123456789abcdef01234567";
  * watch in `instrumentation-client.js`.
  */
 const APP = {
-  // A package of its own: inside this package's directory, an import of the package's name would
-  // otherwise resolve to this package itself, not to the copy in the app's node_modules.
-  "package.json": JSON.stringify({
-    name: "next-app",
-    private: true,
-    type: "module",
-  }),
   "next.config.mjs": [
     'import { withDeployWatch } from "@rivi-software/deploy-watch/next";',
     "export default withDeployWatch({});",
@@ -99,52 +74,17 @@ const filesWith = (dir: string, text: string): string[] =>
 let root: string;
 
 describe("the Next.js config in a real build", () => {
-  // The app sits in this package's directory, so Turbopack, which reads no file outside the
-  // project's root (the repository, where the lockfile is), resolves Next.js and React from the
-  // package's own dependencies. The package itself is installed as npm installs it: built files in
-  // the app's node_modules.
   beforeAll(async () => {
-    root = mkdtempSync(path.join(packageDir, ".next-build-"));
-
-    const installed = path.join(
-      root,
-      "node_modules",
-      "@rivi-software",
-      "deploy-watch"
-    );
-
-    mkdirSync(installed, { recursive: true });
-    await run(tsc, [
-      "-p",
-      path.join(packageDir, "tsconfig.build.json"),
-      "--outDir",
-      path.join(installed, "dist"),
-    ]);
-    cpSync(
-      path.join(packageDir, "package.json"),
-      path.join(installed, "package.json")
-    );
-
-    for (const [file, content] of Object.entries(APP)) {
-      mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
-      writeFileSync(path.join(root, file), `${content}\n`);
-    }
-
-    await run(process.execPath, [next, "build", "--turbopack", root], {
-      cwd: root,
-      env: {
-        ...process.env,
-        // The commit variables that rank above GITHUB_SHA must not reach the build.
-        WORKERS_CI_COMMIT_SHA: "",
-        CF_PAGES_COMMIT_SHA: "",
-        CI_COMMIT_SHA: "",
-        GITHUB_SHA: ID,
-        NEXT_TELEMETRY_DISABLED: "1",
-      },
-    });
+    root = await createNextApp(APP);
+    await buildNextApp(root, ID);
   }, 240_000);
 
-  afterAll(() => rmSync(root, { recursive: true, force: true }));
+  // A setup that failed made no app, and its error is the one to show.
+  afterAll(() => {
+    if (root) {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
 
   it("the server gets the build's id, in a server component and in BuildMeta's tag", () => {
     const html = readFileSync(

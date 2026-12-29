@@ -8,20 +8,14 @@ import {
   commitFromEnvironment,
   digest,
   isCI,
+  moduleNames,
   noBuildIdWarning,
+  withoutNames,
 } from "./build.js";
+import type { NameModules } from "./build.js";
 import { ownBuildFilePath } from "./own-build-file.js";
 
-/** A file the browser loads lazily (a dynamic import's target), as `modules` sees it. */
-export interface LazyFile {
-  /**
-   * Its path from the project root, with any query: `src/planning/screen.tsx`, or TanStack
-   * Router's `src/routes/inbox.tsx?tsr-split=component`.
-   */
-  id: string;
-  /** The files that import it lazily, as paths from the project root. */
-  importers: readonly string[];
-}
+export type { LazyFile } from "./build.js";
 
 export interface DeployWatchOptions {
   /**
@@ -34,11 +28,8 @@ export interface DeployWatchOptions {
    * Each named module gets a fingerprint in `build.json`, so a notice can wait until a deploy
    * changes the module its page shows (`useNewBuildNotice({ module })` in `./react`).
    */
-  modules?: (file: LazyFile) => string | readonly string[] | null | undefined;
+  modules?: NameModules;
 }
-
-/** What `modules` answers for one lazily loaded file. */
-type ModuleNames = string | readonly string[] | null | undefined;
 
 /** This package and its entry points, as a server build's `resolve.noExternal` names them. */
 export const PACKAGE_PATTERN = /^@rivi-software\/deploy-watch(?:\/|$)/u;
@@ -65,16 +56,6 @@ interface Fingerprints {
   client: string;
   modules?: Record<string, string>;
 }
-
-// A run of the characters an output file's name is made of. For a module's fingerprint, replacing
-// every run that is a file of the bundle leaves a file's own content: a chunk whose code did not
-// change keeps its fingerprint, although Rollup renames it when a chunk it imports, even lazily,
-// was renamed. A run with the build's whole id in it, or that is its short form (a commit's first
-// seven characters), goes too: an app may write its release into its browser code for error
-// reports, which changes with every commit. An id shorter than that (a CI build number) stays, so
-// that runs which merely contain it do not hide a change.
-const NAME_RUN = /[\w$.~@+-]+/gu;
-const SHORT_ID = 7;
 
 // PostHog's source map plugin writes a snippet into every chunk that holds the chunk's id and, in
 // its default event mode, the release's id, and ends the chunk with a `//# chunkId=` comment. The
@@ -110,10 +91,6 @@ const realPath = (file: string): string => {
 /** Whether an output's content is code or text, rather than bytes. */
 const isTextContent = (content: string | Uint8Array): content is string =>
   typeof content === "string";
-
-/** Whether `modules` named one module rather than a list of them. */
-const isOneName = (named: ModuleNames): named is string =>
-  typeof named === "string";
 
 /** The files a chunk imports in the page that loads it, without waiting for a dynamic import. */
 const statically = (chunk: Rollup.OutputChunk) => chunk.imports;
@@ -207,12 +184,12 @@ const moduleFiles = ({
 
     const importers = importersOf(chunk.facadeModuleId);
 
-    const named = modules({
-      id: fromRoot(chunk.facadeModuleId),
-      importers: importers.map(fromRoot),
-    });
-
-    const list = isOneName(named) ? [named] : (named ?? []);
+    const list = moduleNames(
+      modules({
+        id: fromRoot(chunk.facadeModuleId),
+        importers: importers.map(fromRoot),
+      })
+    );
 
     if (list.length === 0) {
       continue;
@@ -293,15 +270,8 @@ const fingerprintBundle = (
     Object.keys(bundle).map((fileName) => fileName.split("/").pop() ?? "")
   );
 
-  const short = id.length >= SHORT_ID ? id.slice(0, SHORT_ID) : null;
-
-  const isId = (run: string) =>
-    short !== null && (run === short || run.includes(id));
-
   const normalize = (text: string) =>
-    withoutBuildIds(text).replaceAll(NAME_RUN, (run) =>
-      names.has(run) || isId(run) ? "\0" : run
-    );
+    withoutNames(withoutBuildIds(text), { names, id });
 
   const own = new Map<string, string>();
 

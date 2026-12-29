@@ -867,7 +867,7 @@ export const isWatching = (): boolean => watch !== null;
 export const isNewBuildLive = (): boolean => watch?.isNew() ?? false;
 
 /**
- * Whether a newer build is live and changes `module`, as the Vite plugin's `modules` names it:
+ * Whether a newer build is live and changes `module`, as the build's `modules` option names it:
  * the code the module adds to the page that loads it. True as well while the tab cannot tell:
  * it has no file of its own build, because a deploy came before its first read of `/build.json`
  * and its build's own copy is no longer served.
